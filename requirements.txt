@@ -1,0 +1,12 @@
+Flask
+Flask-SQLAlchemy
+Flask-Cors
+python-dotenv
+requests
+pypdf
+Flask-SocketIO
+eventlet
+scikit-learn
+pandas
+numpy
+joblib
