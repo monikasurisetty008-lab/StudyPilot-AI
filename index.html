@@ -1,0 +1,648 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>StudyPilot AI</title>
+
+    <link rel="stylesheet" href="css/style.css">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet"
+    href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+
+<body>
+
+<div class="app">
+
+    <!-- SIDEBAR -->
+
+    <aside class="sidebar" id="sidebar">
+
+        <div class="logo">
+            <div class="logo-mark">
+                <i class="fa-solid fa-graduation-cap"></i>
+            </div>
+            <div class="logo-name">StudyPilot<span>AI</span></div>
+        </div>
+
+        <div class="menu-caption">WORKSPACE</div>
+
+        <nav class="nav-menu">
+
+            <a href="#" class="nav-item active" data-page="Dashboard">
+                <i class="fa-solid fa-house"></i><span>Dashboard</span>
+            </a>
+
+            <a href="#" class="nav-item" data-page="Learn Anything">
+                <i class="fa-solid fa-book-open"></i><span>Learn Anything</span>
+            </a>
+
+            <a href="#" class="nav-item" data-page="Smart Exam Prep">
+                <i class="fa-solid fa-calendar-days"></i><span>Smart Exam Prep</span>
+            </a>
+
+            <a href="#" class="nav-item" data-page="Focus Mode">
+                <i class="fa-solid fa-stopwatch"></i><span>Focus Mode</span>
+            </a>
+
+            <a href="#" class="nav-item" data-page="Revision Cards">
+                <i class="fa-solid fa-clone"></i><span>Revision Cards</span>
+            </a>
+
+            <a href="#" class="nav-item" data-page="Exam Simulator">
+                <i class="fa-solid fa-file-circle-check"></i><span>Exam Simulator</span>
+            </a>
+
+            <a href="#" class="nav-item" data-page="Study Together">
+                <i class="fa-solid fa-users"></i><span>Study Together</span>
+            </a>
+
+            <a href="#" class="nav-item" data-page="Adaptive Learning">
+                <i class="fa-solid fa-chart-line"></i><span>Adaptive Learning</span>
+            </a>
+
+        </nav>
+
+        <div class="sidebar-bottom">
+
+            <div class="upgrade-card">
+                <div class="upgrade-icon">
+                    <i class="fa-solid fa-sparkles"></i>
+                </div>
+                <h4>Study smarter</h4>
+                <p>Make every study session count with StudyPilot.</p>
+            </div>
+
+            <div class="sidebar-user">
+                <div class="user-avatar">S</div>
+                <div class="user-details">
+                    <strong>Student</strong>
+                    <span>My learning space</span>
+                </div>
+                <i class="fa-solid fa-ellipsis user-menu"></i>
+            </div>
+
+        </div>
+
+    </aside>
+
+
+    <!-- MAIN -->
+
+    <main class="main-content">
+
+        <header class="topbar">
+
+            <div class="topbar-left">
+
+                <button class="menu-toggle" id="menuToggle">
+                    <i class="fa-solid fa-bars"></i>
+                </button>
+
+                <div>
+                    <h2 id="headerTitle">Dashboard</h2>
+                    <p id="headerSubtitle">Your learning overview</p>
+                </div>
+
+            </div>
+
+            <div class="topbar-right">
+
+                <div class="date-label">
+                    <i class="fa-regular fa-calendar"></i>
+                    <span id="todayDate"></span>
+                </div>
+
+                <button class="theme-btn" id="themeToggle"
+                        aria-label="Toggle theme" title="Toggle theme">
+                    <i class="fa-solid fa-moon" id="themeIcon"></i>
+                </button>
+
+                <button class="notification-btn" aria-label="Notifications">
+                    <i class="fa-regular fa-bell"></i>
+                    <span class="notification-dot"></span>
+                </button>
+
+            </div>
+
+        </header>
+
+
+        <!-- DASHBOARD -->
+
+        <section class="dashboard" id="dashboard">
+
+            <section class="welcome-banner">
+
+                <div class="welcome-content">
+
+                    <div class="welcome-pill">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i>
+                        YOUR PERSONAL STUDY SPACE
+                    </div>
+
+                    <h1>Make learning<br><span>feel easier.</span></h1>
+
+                    <p>
+                        Organise your goals, focus on what matters
+                        and build your learning journey one day at a time.
+                    </p>
+
+                    <button class="welcome-button" data-target="Learn Anything">
+                        Start learning <i class="fa-solid fa-arrow-right"></i>
+                    </button>
+
+                </div>
+
+                <div class="banner-art">
+
+                    <div class="art-circle">
+                        <i class="fa-solid fa-brain"></i>
+                    </div>
+
+                    <div class="art-card art-card-one">
+                        <i class="fa-solid fa-book-open"></i>
+                    </div>
+
+                    <div class="art-card art-card-two">
+                        <i class="fa-solid fa-lightbulb"></i>
+                    </div>
+
+                    <div class="art-card art-card-three">
+                        <i class="fa-solid fa-star"></i>
+                    </div>
+
+                </div>
+
+            </section>
+
+
+            <!-- STATS -->
+
+            <section class="stats">
+
+                <article class="stat-box">
+                    <div class="stat-heading">
+                        <div class="stat-symbol lavender">
+                            <i class="fa-solid fa-clock"></i>
+                        </div>
+                        <span>Study hours</span>
+                    </div>
+                    <h3>12.5 <small>hrs</small></h3>
+                    <p class="stat-foot">
+                        <i class="fa-solid fa-arrow-up"></i>
+                        Weekly learning time
+                    </p>
+                </article>
+
+                <article class="stat-box">
+                    <div class="stat-heading">
+                        <div class="stat-symbol blue">
+                            <i class="fa-solid fa-book"></i>
+                        </div>
+                        <span>Topics learned</span>
+                    </div>
+                    <h3>08 <small>topics</small></h3>
+                    <p class="stat-foot neutral">Completed topics</p>
+                </article>
+
+                <article class="stat-box">
+                    <div class="stat-heading">
+                        <div class="stat-symbol peach">
+                            <i class="fa-solid fa-fire"></i>
+                        </div>
+                        <span>Study streak</span>
+                    </div>
+                    <h3>05 <small>days</small></h3>
+                    <p class="stat-foot neutral">Consecutive study days</p>
+                </article>
+
+                <article class="stat-box">
+                    <div class="stat-heading">
+                        <div class="stat-symbol mint">
+                            <i class="fa-solid fa-chart-simple"></i>
+                        </div>
+                        <span>Quiz average</span>
+                    </div>
+                    <h3>82<small>%</small></h3>
+                    <p class="stat-foot neutral">Your average performance</p>
+                </article>
+
+            </section>
+
+
+            <!-- CHART AND GOALS -->
+
+            <section class="dashboard-grid">
+
+                <article class="panel activity-panel">
+
+                    <div class="panel-header">
+                        <div>
+                            <h3>Study activity</h3>
+                            <p>Your learning rhythm this week</p>
+                        </div>
+                        <span class="week-badge">This week</span>
+                    </div>
+
+                    <div class="chart-wrap">
+                        <canvas id="activityChart"></canvas>
+                    </div>
+
+                </article>
+
+
+                <article class="panel goals-panel">
+
+                    <div class="panel-header">
+                        <div>
+                            <h3>Daily goals</h3>
+                            <p>Little steps, big progress</p>
+                        </div>
+                        <i class="fa-solid fa-bullseye goal-icon"></i>
+                    </div>
+
+                    <div class="goal">
+                        <div class="goal-row">
+                            <span>Study for 2 hours</span>
+                            <strong>1.5 / 2 hrs</strong>
+                        </div>
+                        <div class="progress-bar">
+                            <div class="progress lavender-progress" style="width:75%"></div>
+                        </div>
+                    </div>
+
+                    <div class="goal">
+                        <div class="goal-row">
+                            <span>Complete 3 topics</span>
+                            <strong>2 / 3</strong>
+                        </div>
+                        <div class="progress-bar">
+                            <div class="progress blue-progress" style="width:66%"></div>
+                        </div>
+                    </div>
+
+                    <div class="goal">
+                        <div class="goal-row">
+                            <span>Practice 10 questions</span>
+                            <strong>8 / 10</strong>
+                        </div>
+                        <div class="progress-bar">
+                            <div class="progress mint-progress" style="width:80%"></div>
+                        </div>
+                    </div>
+
+                    <div class="goal-note">
+                        <i class="fa-solid fa-sparkles"></i>
+                        You're doing great. Keep going!
+                    </div>
+
+                </article>
+
+            </section>
+
+
+            <!-- TOOLS -->
+
+            <section class="tools-section">
+
+                <div class="section-heading">
+                    <div>
+                        <h3>Your learning tools</h3>
+                        <p>Everything you need to learn effectively</p>
+                    </div>
+                </div>
+
+                <div class="tools-grid">
+
+                    <article class="tool-card" data-module="Learn Anything">
+                        <div class="tool-icon lavender">
+                            <i class="fa-solid fa-brain"></i>
+                        </div>
+                        <h4>Learn Anything</h4>
+                        <p>Explore concepts with AI explanations and examples.</p>
+                        <div class="tool-footer">
+                            Explore <i class="fa-solid fa-arrow-right"></i>
+                        </div>
+                    </article>
+
+                    <article class="tool-card" data-module="Smart Exam Prep">
+                        <div class="tool-icon blue">
+                            <i class="fa-solid fa-calendar-check"></i>
+                        </div>
+                        <h4>Smart Exam Prep</h4>
+                        <p>Plan your preparation around your exam schedule.</p>
+                        <div class="tool-footer">
+                            Explore <i class="fa-solid fa-arrow-right"></i>
+                        </div>
+                    </article>
+
+                    <article class="tool-card" data-module="Focus Mode">
+                        <div class="tool-icon peach">
+                            <i class="fa-solid fa-stopwatch"></i>
+                        </div>
+                        <h4>Focus Mode</h4>
+                        <p>Stay focused with personalised study sessions.</p>
+                        <div class="tool-footer">
+                            Explore <i class="fa-solid fa-arrow-right"></i>
+                        </div>
+                    </article>
+
+                    <article class="tool-card" data-module="Revision Cards">
+                        <div class="tool-icon mint">
+                            <i class="fa-solid fa-layer-group"></i>
+                        </div>
+                        <h4>Revision Cards</h4>
+                        <p>Review important concepts with flashcards.</p>
+                        <div class="tool-footer">
+                            Explore <i class="fa-solid fa-arrow-right"></i>
+                        </div>
+                    </article>
+
+                    <article class="tool-card" data-module="Exam Simulator">
+                        <div class="tool-icon pink">
+                            <i class="fa-solid fa-file-circle-check"></i>
+                        </div>
+                        <h4>Exam Simulator</h4>
+                        <p>Practice mock exams and analyse your results.</p>
+                        <div class="tool-footer">
+                            Explore <i class="fa-solid fa-arrow-right"></i>
+                        </div>
+                    </article>
+
+                    <article class="tool-card" data-module="Study Together">
+                        <div class="tool-icon cyan">
+                            <i class="fa-solid fa-users"></i>
+                        </div>
+                        <h4>Study Together</h4>
+                        <p>Study with friends and share your goals.</p>
+                        <div class="tool-footer">
+                            Explore <i class="fa-solid fa-arrow-right"></i>
+                        </div>
+                    </article>
+
+                    <article class="tool-card" data-module="Adaptive Learning">
+                        <div class="tool-icon yellow">
+                            <i class="fa-solid fa-chart-line"></i>
+                        </div>
+                        <h4>Adaptive Learning</h4>
+                        <p>Discover strengths and improve weak topics.</p>
+                        <div class="tool-footer">
+                            Explore <i class="fa-solid fa-arrow-right"></i>
+                        </div>
+                    </article>
+
+                </div>
+
+            </section>
+
+
+            <!-- EXAMS -->
+
+            <section class="panel exam-panel">
+
+                <div class="panel-header">
+                    <div>
+                        <h3>Upcoming exams</h3>
+                        <p>Keep your preparation on track</p>
+                    </div>
+                    <button class="simple-button" data-target="Smart Exam Prep">
+                        Create plan <i class="fa-solid fa-arrow-right"></i>
+                    </button>
+                </div>
+
+                <div class="empty-state">
+                    <div class="empty-symbol">
+                        <i class="fa-regular fa-calendar"></i>
+                    </div>
+                    <h4>No exams scheduled</h4>
+                    <p>
+                        Add an exam to organise your preparation
+                        and create a study plan.
+                    </p>
+                    <button class="outline-button" data-target="Smart Exam Prep">
+                        <i class="fa-solid fa-plus"></i> Add an exam
+                    </button>
+                </div>
+
+            </section>
+
+            <footer class="footer">
+                <span>StudyPilot AI</span>
+                <span>Learn smarter. Focus better. Prepare together.</span>
+            </footer>
+
+        </section>
+
+
+        <!-- LEARN ANYTHING -->
+
+        <section class="learn-screen hidden" id="learnScreen">
+
+            <div class="learn-layout">
+
+                <!-- CHAT HISTORY -->
+
+                <aside class="history-panel">
+
+                    <button class="new-chat-btn" id="newChatBtn">
+                        <i class="fa-solid fa-plus"></i> New conversation
+                    </button>
+
+                    <div class="history-heading">
+                        <span>RECENT CHATS</span>
+                    </div>
+
+                    <div class="history-list" id="historyList">
+                    </div>
+
+                    <button class="clear-history-btn" id="clearHistoryBtn">
+                        <i class="fa-regular fa-trash-can"></i>
+                        Clear history
+                    </button>
+
+                </aside>
+
+
+                <!-- CHAT -->
+
+                <section class="chat-area">
+
+                    <div class="chat-welcome" id="chatWelcome">
+
+                        <div class="chat-welcome-icon">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i>
+                        </div>
+
+                        <h1>What would you like to learn?</h1>
+
+                        <p>
+                            Ask a question, upload a picture or
+                            use your microphone to explore a concept.
+                        </p>
+
+                        <div class="suggestion-grid">
+
+                            <button class="suggestion"
+                                data-suggestion="Explain photosynthesis in simple words">
+                                <i class="fa-solid fa-leaf"></i>
+                                <span>Explain a concept</span>
+                            </button>
+
+                            <button class="suggestion"
+                                data-suggestion="Give me a real-life example of machine learning">
+                                <i class="fa-solid fa-lightbulb"></i>
+                                <span>Real-life examples</span>
+                            </button>
+
+                            <button class="suggestion"
+                                data-suggestion="Create 5 practice questions about Python">
+                                <i class="fa-solid fa-clipboard-question"></i>
+                                <span>Practice questions</span>
+                            </button>
+
+                            <button class="suggestion"
+                                data-suggestion="Create a simple mind map about data science">
+                                <i class="fa-solid fa-diagram-project"></i>
+                                <span>Mind map</span>
+                            </button>
+
+                        </div>
+
+                    </div>
+
+
+                    <!-- MESSAGES -->
+
+                    <div class="chat-messages" id="chatMessages">
+                    </div>
+
+
+                    <!-- IMAGE PREVIEW -->
+
+                    <div class="image-preview hidden" id="imagePreview">
+                        <img id="previewImage" src="" alt="Selected image preview">
+                        <button id="removeImageBtn" class="remove-image-btn"
+                            aria-label="Remove image">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                    </div>
+
+
+                    <!-- INPUT -->
+
+                    <div class="chat-input-wrapper">
+
+                        <form id="chatForm" class="chat-input-box">
+
+                            <textarea
+                                id="chatInput"
+                                rows="1"
+                                placeholder="Ask anything you want to learn..."
+                            ></textarea>
+
+                            <div class="input-actions">
+
+                                <div class="input-tools">
+
+                                    <label class="tool-button image-button"
+                                        title="Choose image or use camera">
+
+                                        <i class="fa-solid fa-camera"></i>
+
+                                        <input
+                                            type="file"
+                                            id="imageInput"
+                                            accept="image/*"
+                                            capture="environment"
+                                            hidden
+                                        >
+
+                                    </label>
+
+                                    <button type="button"
+                                        class="tool-button mic-button"
+                                        id="micBtn"
+                                        title="Voice input">
+
+                                        <i class="fa-solid fa-microphone"></i>
+
+                                    </button>
+
+                                    <span class="input-hint">
+                                        Text · Voice · Image
+                                    </span>
+
+                                </div>
+
+                                <button type="submit"
+                                    class="send-button"
+                                    id="sendBtn"
+                                    title="Send message">
+
+                                    <i class="fa-solid fa-arrow-up"></i>
+
+                                </button>
+
+                            </div>
+
+                        </form>
+
+                        <p class="input-disclaimer">
+                            StudyPilot AI · Learning assistant
+                        </p>
+
+                    </div>
+
+                </section>
+
+            </div>
+
+        </section>
+
+
+        <!-- OTHER MODULES -->
+
+        <section class="module-screen hidden" id="moduleScreen">
+
+            <button class="back-button" id="backButton">
+                <i class="fa-solid fa-arrow-left"></i>
+                Back to dashboard
+            </button>
+
+            <div class="module-placeholder">
+
+                <div class="placeholder-symbol" id="moduleIcon">
+                    <i class="fa-solid fa-book"></i>
+                </div>
+
+                <h1 id="moduleName">Module name</h1>
+
+                <p id="moduleText">Module description</p>
+
+                <div class="development-label">
+                    <i class="fa-solid fa-code"></i>
+                    Module development in progress
+                </div>
+
+            </div>
+
+        </section>
+
+    </main>
+
+</div>
+
+<script src="js/app.js"></script>
+
+</body>
+</html>
