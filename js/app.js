@@ -1,4 +1,10 @@
-
+import { chatWithAI, analyzeChatImage } from "./chat.js";
+import { loadDashboard } from "./dashboard.js";
+import { createStudyPlan } from "./exam-prep.js";
+import { createFlashcards } from "./flashcards.js";
+import { startExam, submitExam, resetExam } from "./simulator.js";
+import { startFocusTimer, pauseFocusTimer, resumeFocusTimer, stopFocusTimer } from "./focus.js";
+import { createRoom, joinRoom, leaveRoom } from "./study-together.js";
 /* =================================
    STUDYPILOT AI - INTERACTIONS
 ================================= */
@@ -181,10 +187,224 @@ function openModule(name) {
     updateActiveNavigation(name);
 
     sidebar.classList.remove("open");
-
+    renderModuleContent(name);
 }
+// MODULE CONTENT RENDERING
 
+function renderModuleContent(name) {
 
+    let moduleContent = document.getElementById("moduleContent");
+
+    if (!moduleContent) {
+        moduleContent = document.createElement("div");
+        moduleContent.id = "moduleContent";
+        moduleScreen.appendChild(moduleContent);
+    }
+
+    moduleContent.innerHTML = "";
+
+    switch (name) {
+
+        case "Smart Exam Prep":
+
+            moduleContent.innerHTML = `
+                <div class="module-card">
+                    <h2>Smart Exam Prep</h2>
+                    <p>Create your personalised exam preparation plan.</p>
+                    <input type="text" id="examSubject" placeholder="Enter subject">
+                    <input type="date" id="examDate">
+                    <button id="generatePlanBtn">Generate Study Plan</button>
+                    <div id="examPlanResult"></div>
+                </div>
+            `;
+
+            document.getElementById("generatePlanBtn").addEventListener("click", async () => {
+                const subject = document.getElementById("examSubject").value.trim();
+                const examDate = document.getElementById("examDate").value;
+                const result = document.getElementById("examPlanResult");
+
+                if (!subject || !examDate) {
+                    result.textContent = "Please enter subject and exam date.";
+                    return;
+                }
+
+                result.textContent = "Generating plan...";
+
+                try {
+                    const plan = await createStudyPlan(subject, examDate);
+                    result.textContent = typeof plan === "string" ? plan : JSON.stringify(plan, null, 2);
+                } catch (error) {
+                    result.textContent = "Unable to generate plan.";
+                    console.error(error);
+                }
+            });
+
+            break;
+
+        case "Revision Cards":
+
+            moduleContent.innerHTML = `
+                <div class="module-card">
+                    <h2>Revision Cards</h2>
+                    <input type="text" id="flashcardTopic" placeholder="Enter topic">
+                    <button id="createFlashcardsBtn">Create Flashcards</button>
+                    <div id="flashcardsResult"></div>
+                </div>
+            `;
+
+            document.getElementById("createFlashcardsBtn").addEventListener("click", async () => {
+                const topic = document.getElementById("flashcardTopic").value.trim();
+                const result = document.getElementById("flashcardsResult");
+
+                if (!topic) {
+                    result.textContent = "Please enter a topic.";
+                    return;
+                }
+
+                result.textContent = "Creating flashcards...";
+
+                try {
+                    const cards = await createFlashcards(topic);
+                    result.textContent = typeof cards === "string" ? cards : JSON.stringify(cards, null, 2);
+                } catch (error) {
+                    result.textContent = "Unable to create flashcards.";
+                    console.error(error);
+                }
+            });
+
+            break;
+
+        case "Focus Mode":
+
+            moduleContent.innerHTML = `
+                <div class="module-card">
+                    <h2>Focus Mode</h2>
+                    <p>Focus on your task and take breaks.</p>
+                    <button id="startFocusBtn">Start Focus</button>
+                    <button id="pauseFocusBtn">Pause</button>
+                    <button id="resumeFocusBtn">Resume</button>
+                    <button id="stopFocusBtn">Stop</button>
+                    <div id="focusResult"></div>
+                </div>
+            `;
+
+            document.getElementById("startFocusBtn").addEventListener("click", () => startFocusTimer());
+            document.getElementById("pauseFocusBtn").addEventListener("click", () => pauseFocusTimer());
+            document.getElementById("resumeFocusBtn").addEventListener("click", () => resumeFocusTimer());
+            document.getElementById("stopFocusBtn").addEventListener("click", () => stopFocusTimer());
+
+            break;
+
+        case "Exam Simulator":
+
+            moduleContent.innerHTML = `
+                <div class="module-card">
+                    <h2>Exam Simulator</h2>
+                    <p>Start a practice exam.</p>
+                    <button id="startExamBtn">Start Exam</button>
+                    <div id="examSimulatorResult"></div>
+                </div>
+            `;
+
+            document.getElementById("startExamBtn").addEventListener("click", async () => {
+                const result = document.getElementById("examSimulatorResult");
+                result.textContent = "Starting exam...";
+
+                try {
+                    const exam = await startExam();
+                    result.textContent = typeof exam === "string" ? exam : JSON.stringify(exam, null, 2);
+                } catch (error) {
+                    result.textContent = "Unable to start exam.";
+                    console.error(error);
+                }
+            });
+
+            break;
+
+        case "Study Together":
+
+            moduleContent.innerHTML = `
+                <div class="module-card">
+                    <h2>Study Together</h2>
+                    <input type="text" id="studyRoomName" placeholder="Enter room name">
+                    <button id="createStudyRoomBtn">Create Room</button>
+                    <button id="joinStudyRoomBtn">Join Room</button>
+                    <button id="leaveStudyRoomBtn">Leave Room</button>
+                    <div id="studyRoomResult"></div>
+                </div>
+            `;
+
+            document.getElementById("createStudyRoomBtn").addEventListener("click", async () => {
+                const roomName = document.getElementById("studyRoomName").value.trim();
+                const result = document.getElementById("studyRoomResult");
+
+                if (!roomName) {
+                    result.textContent = "Please enter a room name.";
+                    return;
+                }
+
+                try {
+                    const room = await createRoom(roomName);
+                    result.textContent = typeof room === "string" ? room : JSON.stringify(room, null, 2);
+                } catch (error) {
+                    result.textContent = "Unable to create room.";
+                    console.error(error);
+                }
+            });
+
+            document.getElementById("joinStudyRoomBtn").addEventListener("click", async () => {
+                const roomName = document.getElementById("studyRoomName").value.trim();
+                const result = document.getElementById("studyRoomResult");
+
+                if (!roomName) {
+                    result.textContent = "Please enter a room name.";
+                    return;
+                }
+
+                try {
+                    const room = await joinRoom(roomName);
+                    result.textContent = typeof room === "string" ? room : JSON.stringify(room, null, 2);
+                } catch (error) {
+                    result.textContent = "Unable to join room.";
+                    console.error(error);
+                }
+            });
+
+            document.getElementById("leaveStudyRoomBtn").addEventListener("click", async () => {
+                const result = document.getElementById("studyRoomResult");
+
+                try {
+                    const response = await leaveRoom();
+                    result.textContent = typeof response === "string" ? response : JSON.stringify(response, null, 2);
+                } catch (error) {
+                    result.textContent = "Unable to leave room.";
+                    console.error(error);
+                }
+            });
+
+            break;
+
+        case "Adaptive Learning":
+
+            moduleContent.innerHTML = `
+                <div class="module-card">
+                    <h2>Adaptive Learning</h2>
+                    <p>Adaptive learning insights will be connected here.</p>
+                </div>
+            `;
+
+            break;
+
+        default:
+
+            moduleContent.innerHTML = `
+                <div class="module-card">
+                    <h2>${name}</h2>
+                    <p>Explore this learning module.</p>
+                </div>
+            `;
+    }
+}
 // NAVIGATION
 
 function updateActiveNavigation(name) {
@@ -273,11 +493,15 @@ menuToggle.addEventListener("click", function() {
 
 const dateElement = document.getElementById("todayDate");
 
-dateElement.textContent = new Date().toLocaleDateString("en-IN", {
-    day: "numeric",
-    month: "short",
-    year: "numeric"
-});
+if (dateElement) {
+
+    dateElement.textContent = new Date().toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric"
+    });
+
+}
 
 
 // CHART
@@ -644,6 +868,10 @@ newChatBtn.addEventListener("click", function() {
 
     chatInput.value = "";
 
+    imageInput.value = "";
+
+    previewImage.src = "";
+
     renderHistory();
 
 });
@@ -722,7 +950,7 @@ removeImageBtn.addEventListener("click", function() {
 });
 
 
-// SEND MESSAGE
+// SEND MESSAGE - AI INTEGRATION
 
 chatForm.addEventListener("submit", function(event) {
 
@@ -733,11 +961,13 @@ chatForm.addEventListener("submit", function(event) {
 });
 
 
-function sendMessage() {
+async function sendMessage() {
 
     const text = chatInput.value.trim();
 
-    if (!text && !selectedImage) return;
+    const imageFile = imageInput.files[0] || null;
+
+    if (!text && !imageFile) return;
 
     let chat = getCurrentChat();
 
@@ -771,21 +1001,7 @@ function sendMessage() {
 
     displayChat(chat);
 
-    // Temporary frontend response until backend integration
-
-    const temporaryReply = {
-
-        role: "assistant",
-
-        text: "Your question has been added to this conversation. AI response generation will be connected through the backend API in the next integration step."
-
-    };
-
-    chat.messages.push(temporaryReply);
-
-    saveChats();
-
-    displayChat(chat);
+    // Clear input after saving user message
 
     chatInput.value = "";
 
@@ -798,6 +1014,99 @@ function sendMessage() {
     previewImage.src = "";
 
     renderHistory();
+
+    // Loading message
+
+    const loadingMessage = {
+
+        role: "assistant",
+
+        text: "Thinking..."
+
+    };
+
+    chat.messages.push(loadingMessage);
+
+    displayChat(chat);
+
+    saveChats();
+
+    try {
+
+        let aiReply;
+
+        // IMAGE AI
+
+        if (imageFile) {
+
+            aiReply = await analyzeChatImage(imageFile, text);
+
+        }
+
+        // TEXT AI
+
+        else {
+
+            const history = chat.messages
+                .filter(message => message.text && (message.role === "user" || message.role === "assistant"))
+                .slice(0, -2)
+                .map(message => ({ role: message.role, content: message.text }));
+
+            aiReply = await chatWithAI(text, history);
+
+        }
+
+        // Replace loading message
+
+        const currentChat = chats.find(c => c.id === chat.id);
+
+        if (!currentChat) return;
+
+        const lastMessage = currentChat.messages[currentChat.messages.length - 1];
+
+        if (lastMessage && lastMessage.text === "Thinking...") {
+
+            lastMessage.text = aiReply || "No response received.";
+
+        } else {
+
+            currentChat.messages.push({
+
+                role: "assistant",
+
+                text: aiReply || "No response received."
+
+            });
+
+        }
+
+        saveChats();
+
+        displayChat(currentChat);
+
+    }
+
+    catch (error) {
+
+        console.error("AI integration error:", error);
+
+        const currentChat = chats.find(c => c.id === chat.id);
+
+        if (!currentChat) return;
+
+        const lastMessage = currentChat.messages[currentChat.messages.length - 1];
+
+        if (lastMessage && lastMessage.text === "Thinking...") {
+
+            lastMessage.text = "Unable to get a response. Please try again.";
+
+        }
+
+        saveChats();
+
+        displayChat(currentChat);
+
+    }
 
 }
 
