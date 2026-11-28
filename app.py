@@ -1,6 +1,8 @@
 
+import json
 import os
-from datetime import datetime
+import time
+from datetime import datetime, timedelta
 
 from dotenv import load_dotenv
 from google import genai
@@ -19,6 +21,7 @@ from database.models import (
     TopicMastery,
     RevisionCard
 )
+from utils.pdf_utils import extract_text_from_pdf
 
 
 # --------------------------------------------------
@@ -41,7 +44,7 @@ app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///studypilot.db"
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 
 CORS(app)
-socketio = SocketIO(app, cors_allowed_origins="*")
+socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 
 init_db(app)
 
@@ -76,7 +79,8 @@ def learn():
     if client is None:
         return jsonify({
             "success": False,
-            "error": "Gemini API key is not configured."
+            "error": "AI service is not configured. Please contact support.",
+            "retryable": False
         }), 500
 
     data = request.get_json(silent=True)
@@ -84,7 +88,8 @@ def learn():
     if not isinstance(data, dict):
         return jsonify({
             "success": False,
-            "error": "Please provide valid JSON data."
+            "error": "Please provide valid JSON data.",
+            "retryable": False
         }), 400
 
     topic = data.get("topic", "")
@@ -93,7 +98,8 @@ def learn():
     if not isinstance(topic, str) or not isinstance(level, str):
         return jsonify({
             "success": False,
-            "error": "Topic and level must be text."
+            "error": "Topic and level must be text.",
+            "retryable": False
         }), 400
 
     topic = topic.strip()
@@ -102,13 +108,15 @@ def learn():
     if not topic:
         return jsonify({
             "success": False,
-            "error": "Please provide a topic."
+            "error": "Please provide a topic.",
+            "retryable": False
         }), 400
 
     if level not in ["Beginner", "Intermediate", "Advanced"]:
         return jsonify({
             "success": False,
-            "error": "Invalid difficulty level."
+            "error": "Invalid difficulty level.",
+            "retryable": False
         }), 400
 
     prompt = f"""
@@ -127,34 +135,309 @@ def learn():
     Use clear headings and student-friendly language.
     """
 
+    max_attempts = 3
+    retryable_status_codes = [429, 500, 502, 503, 504]
+
+    for attempt in range(max_attempts):
+
+        try:
+            response = client.models.generate_content(
+                model="gemini-3.8-flash",
+                contents=prompt
+            )
+
+            explanation = response.text
+
+            if not explanation or not explanation.strip():
+                return jsonify({
+                    "success": False,
+                    "error": "AI returned an empty response. Please try again.",
+                    "retryable": True
+                }), 502
+
+            return jsonify({
+                "success": True,
+                "topic": topic,
+                "level": level,
+                "explanation": explanation
+            }), 200
+
+        except Exception as error:
+
+            status_code = getattr(error, "status_code", None)
+
+            if status_code is None:
+                status_code = getattr(error, "code", None)
+
+            try:
+                status_code = int(status_code)
+            except (TypeError, ValueError):
+                status_code = None
+
+            app.logger.exception(
+                "Gemini API request failed. Attempt %s/%s",
+                attempt + 1,
+                max_attempts
+            )
+
+            if status_code in retryable_status_codes:
+
+                if attempt < max_attempts - 1:
+                    wait_seconds = 2 ** attempt
+                    time.sleep(wait_seconds)
+                    continue
+
+                return jsonify({
+                    "success": False,
+                    "error": "AI is temporarily busy. Please try again in a minute.",
+                    "retryable": True
+                }), 503
+
+            return jsonify({
+                "success": False,
+                "error": "Unable to generate the explanation. Please try again later.",
+                "retryable": False
+            }), 502
+
+
+# --------------------------------------------------
+# SYLLABUS PDF UPLOAD AND TEXT EXTRACTION
+# --------------------------------------------------
+
+@app.route("/api/syllabus/upload-pdf", methods=["POST"])
+def upload_syllabus_pdf():
+
+    if "file" not in request.files:
+        return jsonify({
+            "success": False,
+            "error": "Please upload a PDF file."
+        }), 400
+
+    pdf_file = request.files["file"]
+
+    if not pdf_file.filename:
+        return jsonify({
+            "success": False,
+            "error": "No file selected."
+        }), 400
+
+    if not pdf_file.filename.lower().endswith(".pdf"):
+        return jsonify({
+            "success": False,
+            "error": "Only PDF files are supported."
+        }), 400
+
     try:
-        response = client.models.generate_content(
-            model="gemini-3.8-flash",
-            contents=prompt
-        )
+        result = extract_text_from_pdf(pdf_file)
+
+        if not result["success"]:
+            return jsonify({
+                "success": False,
+                "error": result["error"]
+            }), 400
 
         return jsonify({
             "success": True,
-            "topic": topic,
-            "level": level,
-            "explanation": response.text
-        })
+            "message": "PDF uploaded and text extracted successfully.",
+            "filename": pdf_file.filename,
+            "total_pages": result["total_pages"],
+            "extracted_text": result["text"]
+        }), 200
 
     except Exception:
-        app.logger.exception("Gemini API request failed")
+        app.logger.exception("PDF upload failed")
 
         return jsonify({
             "success": False,
-            "error": "AI generation failed. Please try again."
+            "error": "Unable to process the uploaded PDF."
+        }), 500
+
+
+# --------------------------------------------------
+# AI SYLLABUS PARSER
+# --------------------------------------------------
+
+@app.route("/api/syllabus/parse", methods=["POST"])
+def parse_syllabus():
+
+    if client is None:
+        return jsonify({
+            "success": False,
+            "error": "AI service is not configured.",
+            "retryable": False
+        }), 500
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "success": False,
+            "error": "Please provide valid JSON data.",
+            "retryable": False
+        }), 400
+
+    extracted_text = data.get("extracted_text", "")
+
+    if not isinstance(extracted_text, str) or not extracted_text.strip():
+        return jsonify({
+            "success": False,
+            "error": "Extracted syllabus text is required.",
+            "retryable": False
+        }), 400
+
+    if len(extracted_text) > 30000:
+        return jsonify({
+            "success": False,
+            "error": "Syllabus text is too long. Please upload a smaller PDF.",
+            "retryable": False
+        }), 400
+
+    prompt = f"""
+    You are an expert syllabus organizer.
+
+    Read the following syllabus text and identify its subjects,
+    units and individual topics.
+
+    Return ONLY valid JSON in this exact structure:
+
+    {{
+        "units": [
+            {{
+                "unit_name": "Subject or Unit Name",
+                "topics": [
+                    "Topic 1",
+                    "Topic 2"
+                ]
+            }}
+        ]
+    }}
+
+    Rules:
+    1. Preserve the original topic names.
+    2. Group topics under the correct subject or unit.
+    3. Do not invent topics.
+    4. Ignore exam patterns, marks and unrelated information.
+    5. If a subject has no clear units, use its subject name as unit_name.
+    6. Keep separate topics as separate entries.
+    7. Return JSON only, without Markdown code fences.
+
+    Syllabus text:
+    {extracted_text}
+    """
+
+    max_attempts = 3
+    retryable_status_codes = [429, 500, 502, 503, 504]
+
+    ai_text = None
+
+    for attempt in range(max_attempts):
+
+        try:
+            response = client.models.generate_content(
+                model="gemini-3.8-flash",
+                contents=prompt
+            )
+
+            ai_text = response.text
+
+            if not ai_text or not ai_text.strip():
+                return jsonify({
+                    "success": False,
+                    "error": "AI returned an empty response. Please try again.",
+                    "retryable": True
+                }), 502
+
+            break
+
+        except Exception as error:
+
+            status_code = getattr(error, "status_code", None)
+
+            if status_code is None:
+                status_code = getattr(error, "code", None)
+
+            try:
+                status_code = int(status_code)
+            except (TypeError, ValueError):
+                status_code = None
+
+            app.logger.exception(
+                "Gemini syllabus parsing failed. Attempt %s/%s",
+                attempt + 1,
+                max_attempts
+            )
+
+            if status_code in retryable_status_codes:
+
+                if attempt < max_attempts - 1:
+                    wait_seconds = 2 ** (attempt + 1)
+                    time.sleep(wait_seconds)
+                    continue
+
+                return jsonify({
+                    "success": False,
+                    "error": "Gemini is temporarily busy. Please try again in a minute.",
+                    "retryable": True
+                }), 503
+
+            return jsonify({
+                "success": False,
+                "error": "Unable to organize syllabus. Please try again later.",
+                "retryable": False
+            }), 502
+
+    try:
+        cleaned_text = ai_text.strip()
+
+        if cleaned_text.startswith("```"):
+            cleaned_text = cleaned_text.replace("```json", "", 1)
+            cleaned_text = cleaned_text.replace("```", "").strip()
+
+        parsed_data = json.loads(cleaned_text)
+
+        if not isinstance(parsed_data, dict):
+            raise ValueError("Invalid JSON structure.")
+
+        units = parsed_data.get("units")
+
+        if not isinstance(units, list) or not units:
+            raise ValueError("Units must be a non-empty list.")
+
+        for unit in units:
+
+            if (
+                not isinstance(unit, dict)
+                or not isinstance(unit.get("unit_name"), str)
+                or not isinstance(unit.get("topics"), list)
+                or not all(
+                    isinstance(topic, str) and topic.strip()
+                    for topic in unit["topics"]
+                )
+            ):
+                raise ValueError("Invalid unit or topic structure.")
+
+        return jsonify({
+            "success": True,
+            "message": "Syllabus parsed successfully.",
+            "units": units
+        }), 200
+
+    except (json.JSONDecodeError, ValueError, TypeError):
+        app.logger.exception("Invalid JSON returned by Gemini")
+
+        return jsonify({
+            "success": False,
+            "error": "AI returned an invalid syllabus format. Please try again.",
+            "retryable": True
         }), 502
 
 
 # --------------------------------------------------
-# SYLLABUS MANAGEMENT - CREATE EXAM
+# SAVE CONFIRMED AI-GENERATED SYLLABUS
 # --------------------------------------------------
 
-@app.route("/api/exams", methods=["POST"])
-def create_exam():
+@app.route("/api/syllabus/save-parsed", methods=["POST"])
+def save_parsed_syllabus():
 
     data = request.get_json(silent=True)
 
@@ -164,89 +447,96 @@ def create_exam():
             "error": "Please provide valid JSON data."
         }), 400
 
-    subject_name = data.get("subject_name")
-    exam_date = data.get("exam_date")
-    daily_hours = data.get("daily_hours", 2.0)
-    user_id = data.get("user_id")
+    exam_id = data.get("exam_id")
+    units = data.get("units")
 
-    if not isinstance(subject_name, str) or not subject_name.strip():
+    if isinstance(exam_id, bool) or not isinstance(exam_id, int):
         return jsonify({
             "success": False,
-            "error": "Subject name is required."
+            "error": "A valid exam ID is required."
         }), 400
 
-    if not isinstance(exam_date, str):
+    exam = db.session.get(Exam, exam_id)
+
+    if not exam:
         return jsonify({
             "success": False,
-            "error": "Exam date is required in YYYY-MM-DD format."
-        }), 400
+            "error": "Exam not found."
+        }), 404
 
-    try:
-        parsed_date = datetime.strptime(
-            exam_date, "%Y-%m-%d"
-        ).date()
-    except ValueError:
+    if not isinstance(units, list) or not units:
         return jsonify({
             "success": False,
-            "error": "Invalid exam date. Use YYYY-MM-DD."
+            "error": "Please provide syllabus units."
         }), 400
 
-    if isinstance(daily_hours, bool) or not isinstance(
-        daily_hours, (int, float)
-    ):
-        return jsonify({
-            "success": False,
-            "error": "Daily hours must be a number."
-        }), 400
+    topics_to_save = []
 
-    if not 0 < daily_hours <= 24:
-        return jsonify({
-            "success": False,
-            "error": "Daily hours must be between 0 and 24."
-        }), 400
+    for unit in units:
 
-    if user_id is not None:
-        if isinstance(user_id, bool) or not isinstance(user_id, int):
+        if not isinstance(unit, dict):
             return jsonify({
                 "success": False,
-                "error": "Invalid user ID."
+                "error": "Invalid unit format."
             }), 400
 
-        if not User.query.get(user_id):
+        unit_name = unit.get("unit_name")
+        topics = unit.get("topics")
+
+        if not isinstance(unit_name, str) or not unit_name.strip():
             return jsonify({
                 "success": False,
-                "error": "User not found."
-            }), 404
+                "error": "Every unit must have a valid name."
+            }), 400
 
-    exam = Exam(
-        user_id=user_id,
-        subject_name=subject_name.strip(),
-        exam_date=parsed_date,
-        daily_hours=float(daily_hours)
-    )
+        if not isinstance(topics, list):
+            return jsonify({
+                "success": False,
+                "error": "Topics must be provided as a list."
+            }), 400
+
+        for topic_name in topics:
+
+            if not isinstance(topic_name, str) or not topic_name.strip():
+                return jsonify({
+                    "success": False,
+                    "error": "Invalid topic name."
+                }), 400
+
+            topics_to_save.append(
+                SyllabusTopic(
+                    exam_id=exam_id,
+                    unit_name=unit_name.strip(),
+                    topic_name=topic_name.strip(),
+                    difficulty="Medium",
+                    estimated_hours=1.0
+                )
+            )
+
+    if not topics_to_save:
+        return jsonify({
+            "success": False,
+            "error": "No valid topics found."
+        }), 400
 
     try:
-        db.session.add(exam)
+        db.session.add_all(topics_to_save)
         db.session.commit()
 
         return jsonify({
             "success": True,
-            "message": "Exam created successfully.",
-            "exam": {
-                "id": exam.id,
-                "subject_name": exam.subject_name,
-                "exam_date": exam.exam_date.isoformat(),
-                "daily_hours": exam.daily_hours
-            }
+            "message": "Confirmed syllabus saved successfully.",
+            "exam_id": exam_id,
+            "saved_topics_count": len(topics_to_save)
         }), 201
 
     except Exception:
         db.session.rollback()
-        app.logger.exception("Exam creation failed")
+        app.logger.exception("Saving parsed syllabus failed")
 
         return jsonify({
             "success": False,
-            "error": "Unable to create exam."
+            "error": "Unable to save syllabus."
         }), 500
 
 
@@ -397,7 +687,7 @@ def get_syllabus(exam_id):
             }
             for topic in topics
         ]
-    })
+    }), 200
 
 
 # --------------------------------------------------
@@ -419,7 +709,6 @@ def delete_syllabus_topic(topic_id):
         }), 404
 
     try:
-        # Remove records linked to this topic first.
         StudyTask.query.filter_by(
             topic_id=topic_id
         ).delete(synchronize_session=False)
@@ -442,7 +731,7 @@ def delete_syllabus_topic(topic_id):
         return jsonify({
             "success": True,
             "message": "Syllabus topic deleted successfully."
-        })
+        }), 200
 
     except Exception:
         db.session.rollback()
@@ -452,6 +741,437 @@ def delete_syllabus_topic(topic_id):
             "success": False,
             "error": "Unable to delete syllabus topic."
         }), 500
+
+
+# --------------------------------------------------
+# SMART STUDY TIMETABLE GENERATOR
+# --------------------------------------------------
+
+@app.route("/api/timetable/generate/<int:exam_id>", methods=["POST"])
+def generate_timetable(exam_id):
+    print("DEBUG 1: Timetable route entered", flush=True)
+
+    # --------------------------------------------------
+    # GET EXAM
+    # --------------------------------------------------
+
+    exam = db.session.get(Exam, exam_id)
+    print("DEBUG 2: Exam query completed", flush=True)
+
+    if not exam:
+        return jsonify({
+            "success": False,
+            "error": "Exam not found."
+        }), 404
+
+    print("DEBUG 3: Exam found", flush=True)
+
+    today = datetime.now().date()
+    exam_date = exam.exam_date
+    available_days = (exam_date - today).days
+
+    print(
+        f"DEBUG 3A: Available days calculated = {available_days}",
+        flush=True
+    )
+
+    if available_days <= 0:
+        return jsonify({
+            "success": False,
+            "error": "Exam date must be in the future."
+        }), 400
+
+    # --------------------------------------------------
+    # GET SYLLABUS TOPICS
+    # --------------------------------------------------
+
+    print("DEBUG 4: Starting topics query", flush=True)
+
+    topics = SyllabusTopic.query.filter_by(
+        exam_id=exam_id
+    ).order_by(SyllabusTopic.id).all()
+
+    print(
+        f"DEBUG 5: Topics query completed; found {len(topics)} topics",
+        flush=True
+    )
+
+    if not topics:
+        return jsonify({
+            "success": False,
+            "error": "Please add syllabus topics first."
+        }), 400
+
+    # --------------------------------------------------
+    # VALIDATE DAILY HOURS
+    # --------------------------------------------------
+
+    try:
+        daily_hours = float(exam.daily_hours or 0)
+    except (TypeError, ValueError):
+        daily_hours = 0
+
+    if daily_hours <= 0:
+        return jsonify({
+            "success": False,
+            "error": "Daily study hours must be greater than zero."
+        }), 400
+
+    # Reserve the final 20% of available days for revision.
+    revision_days = max(1, int(available_days * 0.2))
+    learning_days = available_days - revision_days
+
+    print(
+        f"DEBUG 6: learning_days={learning_days}, revision_days={revision_days}",
+        flush=True
+    )
+
+    if learning_days <= 0:
+        return jsonify({
+            "success": False,
+            "error": "Not enough days available to prepare a timetable."
+        }), 400
+
+    # --------------------------------------------------
+    # GET EXISTING TASKS
+    # --------------------------------------------------
+
+    print("DEBUG 7: Starting existing tasks query", flush=True)
+
+    existing_tasks = StudyTask.query.filter_by(
+        exam_id=exam_id
+    ).all()
+
+    print(
+        f"DEBUG 8: Existing tasks query completed; found {len(existing_tasks)} tasks",
+        flush=True
+    )
+
+    completed_hours_by_topic = {}
+    completed_hours_by_date = {}
+
+    for task in existing_tasks:
+        if task.status == "Completed":
+
+            if task.topic_id is not None:
+                completed_hours_by_topic[task.topic_id] = (
+                    completed_hours_by_topic.get(task.topic_id, 0)
+                    + float(task.duration or 0)
+                )
+
+            completed_hours_by_date[task.scheduled_date] = (
+                completed_hours_by_date.get(task.scheduled_date, 0)
+                + float(task.duration or 0)
+            )
+
+    print("DEBUG 9: Completed tasks processed", flush=True)
+
+    # --------------------------------------------------
+    # PREPARE TOPIC WORKLOAD
+    # --------------------------------------------------
+
+    topic_workloads = []
+
+    for topic in topics:
+        hours = float(topic.estimated_hours or 1.0)
+
+        if topic.difficulty == "Hard":
+            hours *= 1.5
+        elif topic.difficulty == "Easy":
+            hours *= 0.75
+
+        hours = max(0.5, hours)
+
+        completed_hours = completed_hours_by_topic.get(topic.id, 0)
+        remaining_hours = max(0, hours - completed_hours)
+
+        if remaining_hours > 0.001:
+            topic_workloads.append({
+                "topic_id": topic.id,
+                "topic_name": topic.topic_name,
+                "remaining_hours": round(remaining_hours, 2)
+            })
+
+    total_topic_hours = sum(
+        item["remaining_hours"]
+        for item in topic_workloads
+    )
+
+    print(
+        f"DEBUG 10: Topic workloads prepared; total hours={total_topic_hours}",
+        flush=True
+    )
+
+    # --------------------------------------------------
+    # CALCULATE DAILY AVAILABLE CAPACITY
+    # --------------------------------------------------
+
+    learning_dates = []
+
+    for day in range(learning_days):
+        scheduled_date = today + timedelta(days=day)
+
+        already_completed = completed_hours_by_date.get(
+            scheduled_date, 0
+        )
+
+        remaining_capacity = max(
+            0,
+            daily_hours - already_completed
+        )
+
+        learning_dates.append({
+            "date": scheduled_date,
+            "capacity": round(remaining_capacity, 2)
+        })
+
+    total_capacity = sum(
+        item["capacity"]
+        for item in learning_dates
+    )
+
+    print(
+        f"DEBUG 11: Daily capacity calculated; total={total_capacity}",
+        flush=True
+    )
+
+    if total_topic_hours > total_capacity + 0.001:
+        return jsonify({
+            "success": False,
+            "error": (
+                "Your syllabus requires more study hours than "
+                "your available time. Increase daily study hours "
+                "or adjust topic estimates."
+            ),
+            "required_hours": round(total_topic_hours, 2),
+            "available_hours": round(total_capacity, 2)
+        }), 400
+
+    # --------------------------------------------------
+    # GENERATE BALANCED DAILY TASKS
+    # --------------------------------------------------
+
+    tasks = []
+    remaining_hours = total_topic_hours
+    topic_index = 0
+
+    try:
+        print("DEBUG 12: Starting old generated-task cleanup", flush=True)
+
+        # Remove old generated tasks; preserve completed tasks.
+        StudyTask.query.filter(
+            StudyTask.exam_id == exam_id,
+            StudyTask.status.in_([
+                "Pending",
+                "Revision",
+                "Practice"
+            ])
+        ).delete(synchronize_session=False)
+
+        print("DEBUG 13: Old generated tasks removed", flush=True)
+
+        print("DEBUG 13A: Starting learning-task scheduling", flush=True)
+
+        # Work in hundredths of an hour to avoid floating-point rounding drift.
+        topic_remaining_units = [
+            int(round(item["remaining_hours"] * 100))
+            for item in topic_workloads
+        ]
+        topic_index = 0
+
+        for day_info in learning_dates:
+            daily_capacity_units = int(round(day_info["capacity"] * 100))
+            available_units = daily_capacity_units
+
+            if available_units <= 0:
+                continue
+
+            # Fill this day's available time with syllabus topics in order.
+            while available_units > 0 and topic_index < len(topic_workloads):
+                topic_units = topic_remaining_units[topic_index]
+
+                if topic_units <= 0:
+                    topic_index += 1
+                    continue
+
+                duration_units = min(topic_units, available_units)
+
+                tasks.append(
+                    StudyTask(
+                        exam_id=exam_id,
+                        topic_id=topic_workloads[topic_index]["topic_id"],
+                        scheduled_date=day_info["date"],
+                        duration=duration_units / 100.0,
+                        status="Pending"
+                    )
+                )
+
+                topic_remaining_units[topic_index] -= duration_units
+                available_units -= duration_units
+
+                if topic_remaining_units[topic_index] <= 0:
+                    topic_index += 1
+
+            # Remaining daily time becomes practice and catch-up time.
+            if available_units > 0:
+                tasks.append(
+                    StudyTask(
+                        exam_id=exam_id,
+                        topic_id=None,
+                        scheduled_date=day_info["date"],
+                        duration=available_units / 100.0,
+                        status="Practice"
+                    )
+                )
+
+        unscheduled_units = sum(topic_remaining_units)
+
+        print(
+            f"DEBUG 14: Learning tasks prepared; task count={len(tasks)}; "
+            f"unscheduled_hours={unscheduled_units / 100.0}",
+            flush=True
+        )
+
+        if unscheduled_units > 0:
+            raise ValueError(
+                "Unable to schedule all syllabus topics. "
+                "Please review your available study hours."
+            )
+
+        # --------------------------------------------------
+        # ADD FINAL REVISION DAYS
+        # --------------------------------------------------
+
+        for day in range(learning_days, available_days):
+            scheduled_date = today + timedelta(days=day)
+
+            already_completed = completed_hours_by_date.get(
+                scheduled_date, 0
+            )
+
+            revision_hours = max(
+                0,
+                daily_hours - already_completed
+            )
+
+            if revision_hours > 0.01:
+                tasks.append(
+                    StudyTask(
+                        exam_id=exam_id,
+                        topic_id=None,
+                        scheduled_date=scheduled_date,
+                        duration=round(revision_hours, 2),
+                        status="Revision"
+                    )
+                )
+
+        print(
+            f"DEBUG 15: Revision tasks prepared; total task count={len(tasks)}",
+            flush=True
+        )
+
+        db.session.add_all(tasks)
+        print("DEBUG 16: Tasks added to SQLAlchemy session", flush=True)
+
+        db.session.commit()
+        print("DEBUG 17: Database commit successful", flush=True)
+
+        return jsonify({
+            "success": True,
+            "message": "Balanced study timetable generated successfully.",
+            "exam_id": exam_id,
+            "total_tasks": len(tasks),
+            "total_topic_hours": round(total_topic_hours, 2),
+            "available_learning_hours": round(total_capacity, 2),
+            "learning_days": learning_days,
+            "revision_days": revision_days
+        }), 201
+
+    except ValueError as error:
+        db.session.rollback()
+        app.logger.warning("Timetable validation failed: %s", error)
+
+        return jsonify({
+            "success": False,
+            "error": str(error)
+        }), 400
+
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Timetable generation failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to generate study timetable."
+        }), 500
+
+
+# --------------------------------------------------
+# GET GENERATED STUDY TIMETABLE
+# --------------------------------------------------
+
+@app.route("/api/timetable/<int:exam_id>", methods=["GET"])
+def get_timetable(exam_id):
+
+    exam = db.session.get(Exam, exam_id)
+
+    if not exam:
+        return jsonify({
+            "success": False,
+            "error": "Exam not found."
+        }), 404
+
+    tasks = StudyTask.query.filter_by(
+        exam_id=exam_id
+    ).order_by(
+        StudyTask.scheduled_date,
+        StudyTask.id
+    ).all()
+
+    topics = SyllabusTopic.query.filter_by(
+        exam_id=exam_id
+    ).all()
+
+    topic_names = {
+        topic.id: topic.topic_name
+        for topic in topics
+    }
+
+    timetable = []
+
+    for task in tasks:
+
+        if task.topic_id is not None:
+            topic_name = topic_names.get(
+                task.topic_id,
+                "Unknown Topic"
+            )
+
+        elif task.status == "Revision":
+            topic_name = "Revision"
+
+        elif task.status == "Practice":
+            topic_name = "Practice & Catch-up"
+
+        else:
+            topic_name = "General Study"
+
+        timetable.append({
+            "id": task.id,
+            "topic_id": task.topic_id,
+            "topic_name": topic_name,
+            "scheduled_date": task.scheduled_date.isoformat(),
+            "duration": task.duration,
+            "status": task.status
+        })
+
+    return jsonify({
+        "success": True,
+        "exam_id": exam_id,
+        "subject_name": exam.subject_name,
+        "total_tasks": len(timetable),
+        "timetable": timetable
+    }), 200
 
 
 # --------------------------------------------------
