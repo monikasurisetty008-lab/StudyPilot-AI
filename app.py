@@ -73,23 +73,16 @@ def health():
 # LEARN ANYTHING - GEMINI AI
 # --------------------------------------------------
 
+
 @app.route("/api/learn", methods=["POST"])
 def learn():
-
-    if client is None:
-        return jsonify({
-            "success": False,
-            "error": "AI service is not configured. Please contact support.",
-            "retryable": False
-        }), 500
 
     data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
         return jsonify({
             "success": False,
-            "error": "Please provide valid JSON data.",
-            "retryable": False
+            "error": "Please provide valid JSON data."
         }), 400
 
     topic = data.get("topic", "")
@@ -98,8 +91,7 @@ def learn():
     if not isinstance(topic, str) or not isinstance(level, str):
         return jsonify({
             "success": False,
-            "error": "Topic and level must be text.",
-            "retryable": False
+            "error": "Topic and level must be text."
         }), 400
 
     topic = topic.strip()
@@ -108,16 +100,85 @@ def learn():
     if not topic:
         return jsonify({
             "success": False,
-            "error": "Please provide a topic.",
-            "retryable": False
+            "error": "Please provide a topic."
         }), 400
 
     if level not in ["Beginner", "Intermediate", "Advanced"]:
         return jsonify({
             "success": False,
-            "error": "Invalid difficulty level.",
-            "retryable": False
+            "error": "Invalid difficulty level."
         }), 400
+
+    # Offline fallback when Gemini is unavailable
+    def offline_fallback():
+
+        explanation = f"""
+STUDYPILOT AI - OFFLINE STUDY MODE
+
+Topic: {topic}
+Student Level: {level}
+
+AI explanation is temporarily unavailable.
+This is a study guide, not an AI-generated explanation.
+
+1. UNDERSTAND THE TOPIC
+
+Start by finding the definition of {topic} in your textbook
+or class notes.
+
+2. IDENTIFY IMPORTANT POINTS
+
+While studying, note down:
+- The meaning and purpose of {topic}
+- Important terms and concepts
+- Main steps, rules or characteristics
+- Advantages and applications
+
+3. PRACTICE WITH EXAMPLES
+
+Find two examples related to {topic}.
+Try solving or explaining them in your own words.
+
+4. CHECK YOUR UNDERSTANDING
+
+Ask yourself:
+- What is {topic}?
+- Why is it important?
+- How does it work?
+- Where can it be used?
+
+5. LEARNING FLOW
+
+Read the topic
+      |
+Understand the definition
+      |
+Identify key concepts
+      |
+Study examples
+      |
+Practice questions
+      |
+Revise the topic
+
+NOTE:
+This offline guide is provided because the AI service
+is currently unavailable. Please refer to your study
+material for the actual topic explanation.
+"""
+
+        return jsonify({
+            "success": True,
+            "topic": topic,
+            "level": level,
+            "explanation": explanation,
+            "mode": "offline_fallback",
+            "notice": "AI service unavailable. Showing offline study guide."
+        }), 200
+
+    # If API key is missing, use offline fallback
+    if client is None:
+        return offline_fallback()
 
     prompt = f"""
     You are StudyPilot AI, a friendly educational tutor.
@@ -135,69 +196,32 @@ def learn():
     Use clear headings and student-friendly language.
     """
 
-    max_attempts = 3
-    retryable_status_codes = [429, 500, 502, 503, 504]
+    try:
 
-    for attempt in range(max_attempts):
+        response = client.models.generate_content(
+            model="gemini-3.6-flash",
+            contents=prompt
+        )
 
-        try:
-            response = client.models.generate_content(
-                model="gemini-3.8-flash",
-                contents=prompt
-            )
+        explanation = response.text
 
-            explanation = response.text
+        if not explanation or not explanation.strip():
+            app.logger.warning("Gemini returned an empty response.")
+            return offline_fallback()
 
-            if not explanation or not explanation.strip():
-                return jsonify({
-                    "success": False,
-                    "error": "AI returned an empty response. Please try again.",
-                    "retryable": True
-                }), 502
+        return jsonify({
+            "success": True,
+            "topic": topic,
+            "level": level,
+            "explanation": explanation,
+            "mode": "ai"
+        }), 200
 
-            return jsonify({
-                "success": True,
-                "topic": topic,
-                "level": level,
-                "explanation": explanation
-            }), 200
+    except Exception:
 
-        except Exception as error:
+        app.logger.exception("Gemini API request failed.")
 
-            status_code = getattr(error, "status_code", None)
-
-            if status_code is None:
-                status_code = getattr(error, "code", None)
-
-            try:
-                status_code = int(status_code)
-            except (TypeError, ValueError):
-                status_code = None
-
-            app.logger.exception(
-                "Gemini API request failed. Attempt %s/%s",
-                attempt + 1,
-                max_attempts
-            )
-
-            if status_code in retryable_status_codes:
-
-                if attempt < max_attempts - 1:
-                    wait_seconds = 2 ** attempt
-                    time.sleep(wait_seconds)
-                    continue
-
-                return jsonify({
-                    "success": False,
-                    "error": "AI is temporarily busy. Please try again in a minute.",
-                    "retryable": True
-                }), 503
-
-            return jsonify({
-                "success": False,
-                "error": "Unable to generate the explanation. Please try again later.",
-                "retryable": False
-            }), 502
+        return offline_fallback()
 
 
 # --------------------------------------------------
