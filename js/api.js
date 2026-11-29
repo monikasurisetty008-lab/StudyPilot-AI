@@ -1,5 +1,5 @@
 
-const API_BASE_URL = "http://localhost:5000";
+const API_BASE_URL = "http://127.0.0.1:5000";
 
 async function apiRequest(endpoint, options = {}) {
     const config = {
@@ -90,7 +90,6 @@ export async function sendChatMessage(message, history = []) {
 
 // ------------------------------------------
 // IMAGE ANALYSIS
-// Backend endpoint not implemented yet
 // ------------------------------------------
 
 export function sendImageForAnalysis(file, prompt = "") {
@@ -110,14 +109,12 @@ export function sendImageForAnalysis(file, prompt = "") {
 // SMART EXAM PREPARATION
 // ------------------------------------------
 
-// STEP 1: Create exam
-
 export async function createExam(details) {
     if (!details.subject || !details.exam_date) {
         throw new Error("Subject and exam date are required.");
     }
 
-    const result = await apiRequest("/api/exams", {
+    return apiRequest("/api/exams", {
         method: "POST",
         body: {
             subject_name: details.subject,
@@ -125,12 +122,10 @@ export async function createExam(details) {
             daily_hours: details.daily_hours ?? 2
         }
     });
-
-    return result;
 }
 
 
-// STEP 2: Upload syllabus PDF
+// UPLOAD SYLLABUS PDF
 
 export async function uploadSyllabusPdf(file) {
     if (!file) {
@@ -151,7 +146,7 @@ export async function uploadSyllabusPdf(file) {
 }
 
 
-// STEP 3: Parse extracted syllabus text
+// PARSE SYLLABUS
 
 export async function parseSyllabus(extractedText) {
     if (!extractedText || !extractedText.trim()) {
@@ -167,7 +162,7 @@ export async function parseSyllabus(extractedText) {
 }
 
 
-// STEP 4: Save student-confirmed topics
+// SAVE PARSED SYLLABUS
 
 export async function saveParsedSyllabus(examId, units) {
     if (!examId || !Array.isArray(units) || units.length === 0) {
@@ -184,7 +179,7 @@ export async function saveParsedSyllabus(examId, units) {
 }
 
 
-// STEP 5: Generate timetable
+// GENERATE TIMETABLE
 
 export async function generateTimetable(examId) {
     if (!examId) {
@@ -197,7 +192,7 @@ export async function generateTimetable(examId) {
 }
 
 
-// STEP 6: Retrieve timetable
+// GET TIMETABLE
 
 export async function getTimetable(examId) {
     if (!examId) {
@@ -208,9 +203,7 @@ export async function getTimetable(examId) {
 }
 
 
-// Compatibility with the existing exam-prep.js module.
-// Creates the exam only. It does NOT generate a timetable
-// until syllabus topics have been reviewed and saved.
+// COMPATIBILITY FUNCTION
 
 export async function generateStudyPlan(details) {
     const created = await createExam(details);
@@ -225,7 +218,6 @@ export async function generateStudyPlan(details) {
 
 // ------------------------------------------
 // AI FLASHCARDS
-// Backend endpoint not implemented yet
 // ------------------------------------------
 
 export function generateFlashcards(topic) {
@@ -238,7 +230,6 @@ export function generateFlashcards(topic) {
 
 // ------------------------------------------
 // EXAM SIMULATOR
-// Backend endpoint not implemented yet
 // ------------------------------------------
 
 export function generateExamQuestions(topic, count = 10) {
@@ -251,7 +242,6 @@ export function generateExamQuestions(topic, count = 10) {
 
 // ------------------------------------------
 // DASHBOARD STATISTICS
-// Backend endpoint not implemented yet
 // ------------------------------------------
 
 export function getDashboardStats() {
@@ -261,7 +251,6 @@ export function getDashboardStats() {
 
 // ------------------------------------------
 // ADAPTIVE LEARNING
-// Backend endpoint not implemented yet
 // ------------------------------------------
 
 export function getAdaptiveLearning() {
@@ -271,7 +260,6 @@ export function getAdaptiveLearning() {
 
 // ------------------------------------------
 // STUDY ROOM
-// Backend endpoints not implemented yet
 // ------------------------------------------
 
 export function createStudyRoom(roomName) {
@@ -285,6 +273,50 @@ export function joinStudyRoom(roomCode) {
     return apiRequest("/api/rooms/join", {
         method: "POST",
         body: { roomCode }
+    });
+}
+
+
+// ------------------------------------------
+// FOCUS MODE API
+// ------------------------------------------
+
+// START FOCUS SESSION
+
+export async function startFocusSession(details) {
+    return apiRequest("/api/focus/start", {
+        method: "POST",
+        body: details
+    });
+}
+
+
+// PAUSE FOCUS SESSION
+
+export async function pauseFocusSession(sessionId) {
+    return apiRequest(`/api/focus/${sessionId}/pause`, {
+        method: "POST"
+    });
+}
+
+
+// RESUME FOCUS SESSION
+
+export async function resumeFocusSession(sessionId) {
+    return apiRequest(`/api/focus/${sessionId}/resume`, {
+        method: "POST"
+    });
+}
+
+
+// COMPLETE FOCUS SESSION
+
+export async function completeFocusSession(sessionId, elapsedSeconds) {
+    return apiRequest(`/api/focus/${sessionId}/complete`, {
+        method: "POST",
+        body: {
+            elapsed_seconds: elapsedSeconds
+        }
     });
 }
 

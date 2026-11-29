@@ -3,7 +3,7 @@ import { loadDashboard } from "./dashboard.js";
 import { createStudyPlan, processSyllabus, parseSyllabus, saveTopics, generatePlan } from "./exam-prep.js";
 import { createFlashcards } from "./flashcards.js";
 import { startExam, submitExam, resetExam } from "./simulator.js";
-import { startFocusTimer, pauseFocusTimer, resumeFocusTimer, stopFocusTimer } from "./focus.js";
+import { startFocusTimer, startBreakTimer, pauseFocusTimer, resumeFocusTimer, stopFocusTimer } from "./focus.js";
 import { createRoom, joinRoom, leaveRoom } from "./study-together.js";
 /* =================================
    STUDYPILOT AI - INTERACTIONS
@@ -358,26 +358,98 @@ function renderModuleContent(name) {
 
             break;
 
-        case "Focus Mode":
+       case "Focus Mode":
 
-            moduleContent.innerHTML = `
-                <div class="module-card">
-                    <h2>Focus Mode</h2>
-                    <p>Focus on your task and take breaks.</p>
-                    <button id="startFocusBtn">Start Focus</button>
-                    <button id="pauseFocusBtn">Pause</button>
-                    <button id="resumeFocusBtn">Resume</button>
-                    <button id="stopFocusBtn">Stop</button>
-                    <div id="focusResult"></div>
-                </div>
-            `;
+    moduleContent.innerHTML = `
+        <div class="module-card">
+            <h2>Focus Mode</h2>
+            <p>Stay focused and manage your study sessions.</p>
 
-            document.getElementById("startFocusBtn").addEventListener("click", () => startFocusTimer());
-            document.getElementById("pauseFocusBtn").addEventListener("click", () => pauseFocusTimer());
-            document.getElementById("resumeFocusBtn").addEventListener("click", () => resumeFocusTimer());
-            document.getElementById("stopFocusBtn").addEventListener("click", () => stopFocusTimer());
+            <input type="text" id="focusSubject"
+                placeholder="Enter subject"
+                value="General Study">
 
-            break;
+            <input type="number" id="focusMinutes"
+                placeholder="Minutes"
+                value="25" min="1">
+
+            <h2 id="focusTimerDisplay">25:00</h2>
+
+            <button id="startFocusBtn">Start Focus</button>
+            <button id="pauseFocusBtn">Pause</button>
+            <button id="resumeFocusBtn">Resume</button>
+            <button id="stopFocusBtn">Stop</button>
+            <button id="shortBreakBtn">Short Break (5 min)</button>
+            <button id="longBreakBtn">Long Break (15 min)</button>
+
+            <div id="focusResult"></div>
+        </div>
+    `;
+
+    const timerDisplay = document.getElementById("focusTimerDisplay");
+    const resultDisplay = document.getElementById("focusResult");
+
+    function updateTimer(seconds) {
+        const mins = Math.floor(seconds / 60);
+        const secs = seconds % 60;
+
+        timerDisplay.textContent =
+            `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+    }
+
+    function completedMessage() {
+        resultDisplay.textContent = "Focus session completed!";
+    }
+
+    document.getElementById("startFocusBtn").addEventListener("click", async () => {
+
+        const minutes = Number(document.getElementById("focusMinutes").value);
+        const subject = document.getElementById("focusSubject").value.trim();
+
+        if (!minutes || minutes < 1 || !subject) {
+            resultDisplay.textContent = "Enter a valid subject and duration.";
+            return;
+        }
+
+        try {
+            resultDisplay.textContent = "Starting focus session...";
+
+            await startFocusTimer(
+                minutes,
+                updateTimer,
+                completedMessage,
+                subject
+            );
+
+            resultDisplay.textContent = "Focus session started!";
+
+        } catch (error) {
+            resultDisplay.textContent = error.message;
+        }
+    });
+
+    document.getElementById("pauseFocusBtn").addEventListener("click", async () => {
+        await pauseFocusTimer();
+        resultDisplay.textContent = "Timer paused.";
+    });
+
+    document.getElementById("resumeFocusBtn").addEventListener("click", async () => {
+
+        try {
+            await resumeFocusTimer(updateTimer, completedMessage);
+            resultDisplay.textContent = "Resume requested.";
+        } catch (error) {
+            resultDisplay.textContent = error.message;
+        }
+    });
+
+    document.getElementById("stopFocusBtn").addEventListener("click", () => {
+        stopFocusTimer();
+        timerDisplay.textContent = "00:00";
+        resultDisplay.textContent = "Timer stopped locally.";
+    });
+
+    break;
 
         case "Exam Simulator":
 
@@ -1264,3 +1336,35 @@ micBtn.addEventListener("click", function() {
 // INITIAL STATE
 
 renderHistory();
+
+// ------------------------------
+// FOCUS MODE API
+// ------------------------------
+
+export async function startFocusSession(details) {
+    return apiRequest("/api/focus/start", {
+        method: "POST",
+        body: details
+    });
+}
+
+export async function pauseFocusSession(sessionId) {
+    return apiRequest(`/api/focus/${sessionId}/pause`, {
+        method: "POST"
+    });
+}
+
+export async function resumeFocusSession(sessionId) {
+    return apiRequest(`/api/focus/${sessionId}/resume`, {
+        method: "POST"
+    });
+}
+
+export async function completeFocusSession(sessionId, elapsedSeconds) {
+    return apiRequest(`/api/focus/${sessionId}/complete`, {
+        method: "POST",
+        body: {
+            elapsed_seconds: elapsedSeconds
+        }
+    });
+}
