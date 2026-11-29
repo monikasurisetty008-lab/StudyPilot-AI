@@ -529,7 +529,7 @@ def parse_syllabus():
         "unit_name": "General Syllabus",
         "topics": []
     }
-
+    units = []
     seen_topics = set()
     found_explicit_units = False
 

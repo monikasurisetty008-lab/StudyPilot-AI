@@ -1,6 +1,6 @@
 import { chatWithAI, analyzeChatImage } from "./chat.js";
 import { loadDashboard } from "./dashboard.js";
-import { createStudyPlan } from "./exam-prep.js";
+import { createStudyPlan, processSyllabus, parseSyllabus, saveTopics, generatePlan } from "./exam-prep.js";
 import { createFlashcards } from "./flashcards.js";
 import { startExam, submitExam, resetExam } from "./simulator.js";
 import { startFocusTimer, pauseFocusTimer, resumeFocusTimer, stopFocusTimer } from "./focus.js";
@@ -207,83 +207,123 @@ function renderModuleContent(name) {
 
                 case "Smart Exam Prep":
 
-            moduleContent.innerHTML = `
-                <div class="module-card">
-                    <h2>Create your study plan</h2>
-                    <p>Enter your exam details to get started.</p>
+    moduleContent.innerHTML = `
+        <div class="module-card">
+            <h2>Create your study plan</h2>
+            <p>Enter your exam details to get started.</p>
 
-                    <input type="text" id="examSubject" placeholder="Subject name">
-                    <input type="date" id="examDate">
-                    <input type="number" id="dailyStudyHours" placeholder="Daily study hours" min="1" max="24">
+            <input type="text" id="examSubject" placeholder="Subject name">
+            <input type="date" id="examDate">
+            <input type="number" id="dailyStudyHours" placeholder="Daily study hours" min="1" max="24">
 
-                    <h3>Upload your syllabus</h3>
-                    <input type="file" id="syllabusFile" accept=".pdf">
-                    <p id="syllabusFileName">No syllabus uploaded.</p>
+            <h3>Upload your syllabus</h3>
+            <input type="file" id="syllabusFile" accept=".pdf">
+            <p id="syllabusFileName">No syllabus uploaded.</p>
 
-                    <h3>Review topics</h3>
-                    <textarea id="examTopics" placeholder="Enter or review your syllabus topics here..." rows="6"></textarea>
+            <h3>Review topics</h3>
+            <textarea id="examTopics" placeholder="Enter your syllabus topics here..." rows="6"></textarea>
 
-                    <button id="generatePlanBtn">Generate Study Plan</button>
+            <button id="generatePlanBtn">Generate Study Plan</button>
 
-                    <div id="examPlanResult"></div>
-                </div>
-            `;
+            <div id="examPlanResult"></div>
+        </div>
+    `;
 
-           document.getElementById("syllabusFile").addEventListener("change", (event) => {
-    const file = event.target.files[0];
-    const fileName = document.getElementById("syllabusFileName");
+    document.getElementById("syllabusFile").addEventListener("change", (event) => {
+        const file = event.target.files[0];
+        const fileName = document.getElementById("syllabusFileName");
 
-    if (file) {
-        if (file.type !== "application/pdf") {
-            fileName.textContent = "Please select a PDF file.";
-            event.target.value = "";
+        if (file) {
+            if (file.type !== "application/pdf") {
+                fileName.textContent = "Please select a PDF file.";
+                event.target.value = "";
+                return;
+            }
+
+            fileName.textContent = `Selected: ${file.name}`;
+        }
+    });
+
+    document.getElementById("generatePlanBtn").addEventListener("click", async () => {
+
+        const subject = document.getElementById("examSubject").value.trim();
+        const examDate = document.getElementById("examDate").value;
+        const dailyStudyHours = Number(document.getElementById("dailyStudyHours").value);
+        const topics = document.getElementById("examTopics").value.trim();
+        const syllabusFile = document.getElementById("syllabusFile").files[0];
+        const result = document.getElementById("examPlanResult");
+
+        if (!subject || !examDate || !dailyStudyHours) {
+            result.textContent = "Please fill in all exam details.";
             return;
         }
 
-        fileName.textContent = `Selected: ${file.name}`;
-    }
-});
+        if (!syllabusFile && !topics) {
+            result.textContent = "Please upload your syllabus PDF or enter topics.";
+            return;
+        }
 
-            document.getElementById("generatePlanBtn").addEventListener("click", async () => {
+        result.textContent = "Processing syllabus and generating timetable...";
 
-                const subject = document.getElementById("examSubject").value.trim();
-                const examDate = document.getElementById("examDate").value;
-                const dailyStudyHours = document.getElementById("dailyStudyHours").value;
-                const topics = document.getElementById("examTopics").value.trim();
-                const syllabusFile = document.getElementById("syllabusFile").files[0];
-                const result = document.getElementById("examPlanResult");
+        try {
 
-                if (!subject || !examDate || !dailyStudyHours || !topics) {
-                    result.textContent = "Please fill all exam details and review your topics.";
-                    return;
-                }
-
-                result.textContent = "Generating your personalised timetable...";
-
-                try {
-                    const plan = await createStudyPlan({
-                    
-                        subject,
-                        examDate,
-                        dailyStudyHours: Number(dailyStudyHours),
-                        topics,
-                        syllabusFileName: syllabusFile ? syllabusFile.name : null
-                    });
-
-                    result.innerHTML = `
-                        <h3>Your personalised timetable</h3>
-                        <pre style="white-space: pre-wrap;"></pre>
-                    `;
-
-                    result.querySelector("pre").textContent =
-                        typeof plan === "string" ? plan : JSON.stringify(plan, null, 2);
-                } catch (error) {
-                    result.textContent = "Unable to generate study plan.";
-                    console.error(error);
-                }
+            // Step 1: Create exam
+            const exam = await createStudyPlan({
+                subject,
+                examDate,
+                dailyStudyHours
             });
 
-            break;
+            const examId = exam.id || exam.exam_id;
+
+            if (!examId) {
+                throw new Error("Exam ID was not returned by the backend.");
+            }
+
+            // Step 2: Process syllabus
+            let parsed;
+
+            if (syllabusFile) {
+                parsed = await processSyllabus(syllabusFile);
+            } else {
+                parsed = await parseSyllabus(topics);
+            }
+
+            const units = parsed.units || [];
+
+            if (!units.length) {
+                throw new Error("No syllabus topics were extracted.");
+            }
+
+            // Step 3: Display extracted topics
+            document.getElementById("examTopics").value =
+                units.map(unit =>
+                    `${unit.unit_name || unit.name || "Unit"}:\n${(unit.topics || []).join("\n")}`
+                ).join("\n\n");
+
+            // Step 4: Save topics
+            await saveTopics(examId, units);
+
+            // Step 5: Generate timetable
+            const timetable = await generatePlan(examId);
+
+            result.innerHTML = `
+                <h3>Your personalised timetable</h3>
+                <pre style="white-space: pre-wrap;"></pre>
+            `;
+
+            result.querySelector("pre").textContent =
+                JSON.stringify(timetable, null, 2);
+
+        } catch (error) {
+
+            result.textContent = error.message || "Unable to generate study plan.";
+            console.error("Smart Exam Prep error:", error);
+
+        }
+    });
+
+    break;
 
         case "Revision Cards":
 
