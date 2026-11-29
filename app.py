@@ -21,7 +21,7 @@ from database.models import (
     TopicMastery,
     RevisionCard
 )
-from utils.pdf_utils import extract_text_from_pdf
+from utils.pdf_utils import extract_text_from_pdf, extract_text_from_docx
 
 
 # --------------------------------------------------
@@ -224,9 +224,98 @@ material for the actual topic explanation.
         return offline_fallback()
 
 
+
+# --------------------------------------------------
+# CREATE EXAM
+# --------------------------------------------------
+
+@app.route("/api/exams", methods=["POST"])
+def create_exam():
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "success": False,
+            "error": "Please provide valid JSON data."
+        }), 400
+
+    subject_name = data.get("subject_name", data.get("subject", ""))
+    exam_date = data.get("exam_date")
+    daily_hours = data.get("daily_hours", 2)
+
+    if not isinstance(subject_name, str) or not subject_name.strip():
+        return jsonify({
+            "success": False,
+            "error": "Subject name is required."
+        }), 400
+
+    if not isinstance(exam_date, str):
+        return jsonify({
+            "success": False,
+            "error": "A valid exam date is required."
+        }), 400
+
+    try:
+        parsed_date = datetime.strptime(
+            exam_date,
+            "%Y-%m-%d"
+        ).date()
+    except ValueError:
+        return jsonify({
+            "success": False,
+            "error": "Exam date must use YYYY-MM-DD format."
+        }), 400
+
+    if parsed_date <= datetime.now().date():
+        return jsonify({
+            "success": False,
+            "error": "Exam date must be in the future."
+        }), 400
+
+    if isinstance(daily_hours, bool) or not isinstance(
+        daily_hours, (int, float)
+    ) or not 0 < daily_hours <= 24:
+        return jsonify({
+            "success": False,
+            "error": "Daily hours must be between 0 and 24."
+        }), 400
+
+    exam = Exam(
+        subject_name=subject_name.strip(),
+        exam_date=parsed_date,
+        daily_hours=float(daily_hours)
+    )
+
+    try:
+        db.session.add(exam)
+        db.session.commit()
+
+        return jsonify({
+            "success": True,
+            "message": "Exam created successfully.",
+            "exam": {
+                "id": exam.id,
+                "subject_name": exam.subject_name,
+                "exam_date": exam.exam_date.isoformat(),
+                "daily_hours": exam.daily_hours
+            }
+        }), 201
+
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Exam creation failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Unable to create exam."
+        }), 500
+
+
 # --------------------------------------------------
 # SYLLABUS PDF UPLOAD AND TEXT EXTRACTION
 # --------------------------------------------------
+
 
 @app.route("/api/syllabus/upload-pdf", methods=["POST"])
 def upload_syllabus_pdf():
@@ -234,25 +323,33 @@ def upload_syllabus_pdf():
     if "file" not in request.files:
         return jsonify({
             "success": False,
-            "error": "Please upload a PDF file."
+            "error": "Please upload a PDF or DOCX file."
         }), 400
 
-    pdf_file = request.files["file"]
+    uploaded_file = request.files["file"]
 
-    if not pdf_file.filename:
+    if not uploaded_file.filename:
         return jsonify({
             "success": False,
             "error": "No file selected."
         }), 400
 
-    if not pdf_file.filename.lower().endswith(".pdf"):
+    filename = uploaded_file.filename
+    extension = filename.lower().rsplit(".", 1)[-1]
+
+    if extension not in ["pdf", "docx"]:
         return jsonify({
             "success": False,
-            "error": "Only PDF files are supported."
+            "error": "Only PDF and DOCX files are supported."
         }), 400
 
     try:
-        result = extract_text_from_pdf(pdf_file)
+        if extension == "pdf":
+            result = extract_text_from_pdf(uploaded_file)
+            document_type = "PDF"
+        else:
+            result = extract_text_from_docx(uploaded_file)
+            document_type = "DOCX"
 
         if not result["success"]:
             return jsonify({
@@ -262,34 +359,33 @@ def upload_syllabus_pdf():
 
         return jsonify({
             "success": True,
-            "message": "PDF uploaded and text extracted successfully.",
-            "filename": pdf_file.filename,
-            "total_pages": result["total_pages"],
+            "message": f"{document_type} uploaded and text extracted successfully.",
+            "filename": filename,
+            "total_pages": result.get("total_pages"),
             "extracted_text": result["text"]
         }), 200
 
     except Exception:
-        app.logger.exception("PDF upload failed")
+        app.logger.exception("Syllabus upload failed")
 
         return jsonify({
             "success": False,
-            "error": "Unable to process the uploaded PDF."
+            "error": "Unable to process the uploaded document."
         }), 500
+
 
 
 # --------------------------------------------------
 # AI SYLLABUS PARSER
 # --------------------------------------------------
 
+
+
+
+
 @app.route("/api/syllabus/parse", methods=["POST"])
 def parse_syllabus():
-
-    if client is None:
-        return jsonify({
-            "success": False,
-            "error": "AI service is not configured.",
-            "retryable": False
-        }), 500
+    import re
 
     data = request.get_json(silent=True)
 
@@ -309,151 +405,241 @@ def parse_syllabus():
             "retryable": False
         }), 400
 
-    if len(extracted_text) > 30000:
+    if len(extracted_text) > 50000:
         return jsonify({
             "success": False,
-            "error": "Syllabus text is too long. Please upload a smaller PDF.",
+            "error": "Syllabus text is too long. Please upload a smaller document.",
             "retryable": False
         }), 400
 
-    prompt = f"""
-    You are an expert syllabus organizer.
+    unit_pattern = re.compile(
+        r"^(unit|chapter|module|section)\s*[-:]?\s*"
+        r"(\d+|[ivxlcdm]+)\s*[:.)\-–—]?\s*(.*)$",
+        re.IGNORECASE
+    )
 
-    Read the following syllabus text and identify its subjects,
-    units and individual topics.
+    numbering_pattern = re.compile(
+        r"^\s*(?:(?:\d+(?:\.\d+)*|[ivxlcdm]+)[.)\-:]?\s+|[-•▪◦]\s*)",
+        re.IGNORECASE
+    )
 
-    Return ONLY valid JSON in this exact structure:
+    ignored_starts = (
+    "example", "examples", "eg:", "eg.",
+    "note:", "notes:", "for example",
+    "for instance", "the following",
+    "here are", "some of the",
+    "given below", "as follows",
+    "in this section", "this section",
+    "the various", "refer page", "refer pg",
+    "there are", "the steps", "the types",
+    "the key", "what you have",
+    "what you build", "why it helps",
+    "the importance", "the process"
+)
 
-    {{
-        "units": [
-            {{
-                "unit_name": "Subject or Unit Name",
-                "topics": [
-                    "Topic 1",
-                    "Topic 2"
-                ]
-            }}
-        ]
-    }}
+    def clean_text(value):
+        value = numbering_pattern.sub("", value.strip())
+        value = re.sub(r"\s+", " ", value)
+        return value.strip(" \t-–—:;•")
 
-    Rules:
-    1. Preserve the original topic names.
-    2. Group topics under the correct subject or unit.
-    3. Do not invent topics.
-    4. Ignore exam patterns, marks and unrelated information.
-    5. If a subject has no clear units, use its subject name as unit_name.
-    6. Keep separate topics as separate entries.
-    7. Return JSON only, without Markdown code fences.
+    
+    
+    def looks_like_heading(value):
+        value = clean_text(value)
 
-    Syllabus text:
-    {extracted_text}
-    """
+        if not value:
+            return False
 
-    max_attempts = 3
-    retryable_status_codes = [429, 500, 502, 503, 504]
+        lowered = value.casefold()
+        words = value.split()
 
-    ai_text = None
+        # Reject explanatory paragraphs and common filler.
+        if lowered.startswith(ignored_starts):
+            return False
 
-    for attempt in range(max_attempts):
+        if len(value) > 90 or len(words) > 9:
+            return False
 
-        try:
-            response = client.models.generate_content(
-                model="gemini-3.8-flash",
-                contents=prompt
-            )
+        # Reject sentences.
+        if re.search(r"[.!?]\s*$", value):
+            return False
 
-            ai_text = response.text
+        # Reject page headers and page numbers.
+        if re.search(r"\bpage\s*\d+\b", lowered):
+            return False
 
-            if not ai_text or not ai_text.strip():
-                return jsonify({
-                    "success": False,
-                    "error": "AI returned an empty response. Please try again.",
-                    "retryable": True
-                }), 502
+        if re.fullmatch(r"\d+", value):
+            return False
 
-            break
+        # Reject code snippets and expressions.
+        if re.search(r"<-|->|==|!=|>=|<=|\+\+|/\*", value):
+            return False
 
-        except Exception as error:
+        if re.search(r"[{};]", value):
+            return False
 
-            status_code = getattr(error, "status_code", None)
+        if re.search(r"\b(function|return)\s*\(", lowered):
+            return False
 
-            if status_code is None:
-                status_code = getattr(error, "code", None)
+        # Reject common table column headings.
+        if lowered in {
+            "operator", "meaning", "example", "result",
+            "purpose", "type", "name", "value",
+            "input", "output", "function",
+            "area", "reason", "format"
+        }:
+            return False
 
-            try:
-                status_code = int(status_code)
-            except (TypeError, ValueError):
-                status_code = None
+        # Reject explanatory wording.
+        explanation_patterns = (
+            r"\bis explained\b",
+            r"\bare explained\b",
+            r"\bis given\b",
+            r"\bare given\b",
+            r"\bare discussed\b",
+            r"\bis discussed\b",
+            r"\bshown in the\b",
+            r"\bfor example\b",
+            r"\bthe slides\b",
+        )
 
-            app.logger.exception(
-                "Gemini syllabus parsing failed. Attempt %s/%s",
-                attempt + 1,
-                max_attempts
-            )
+        if any(re.search(pattern, value, re.IGNORECASE)
+               for pattern in explanation_patterns):
+            return False
 
-            if status_code in retryable_status_codes:
+        if re.fullmatch(r"\([^)]*\)", value):
+            return False
 
-                if attempt < max_attempts - 1:
-                    wait_seconds = 2 ** (attempt + 1)
-                    time.sleep(wait_seconds)
-                    continue
+        if re.fullmatch(r"(?:19|20)\d{2}s?", value):
+            return False
 
-                return jsonify({
-                    "success": False,
-                    "error": "Gemini is temporarily busy. Please try again in a minute.",
-                    "retryable": True
-                }), 503
+        if lowered in {
+            "flowchart", "diagram", "figure", "illustration"
+        }:
+            return False
 
-            return jsonify({
-                "success": False,
-                "error": "Unable to organize syllabus. Please try again later.",
-                "retryable": False
-            }), 502
+        if len(words) == 1 and len(value) < 3:
+            return False
 
-    try:
-        cleaned_text = ai_text.strip()
+        return True
 
-        if cleaned_text.startswith("```"):
-            cleaned_text = cleaned_text.replace("```json", "", 1)
-            cleaned_text = cleaned_text.replace("```", "").strip()
+        units = []
 
-        parsed_data = json.loads(cleaned_text)
+    current_unit = {
+        "unit_name": "General Syllabus",
+        "topics": []
+    }
 
-        if not isinstance(parsed_data, dict):
-            raise ValueError("Invalid JSON structure.")
+    seen_topics = set()
+    found_explicit_units = False
 
-        units = parsed_data.get("units")
+    def add_topic(candidate):
+        candidate = clean_text(candidate)
 
-        if not isinstance(units, list) or not units:
-            raise ValueError("Units must be a non-empty list.")
+        if not looks_like_heading(candidate):
+            return
 
-        for unit in units:
+        # Normalize punctuation and parenthetical descriptions
+        # so near-identical headings are not saved twice.
+        normalized = re.sub(r"\([^)]*\)", "", candidate)
+        normalized = re.sub(r"[^a-zA-Z0-9]+", " ", normalized)
+        key = normalized.casefold().strip()
 
-            if (
-                not isinstance(unit, dict)
-                or not isinstance(unit.get("unit_name"), str)
-                or not isinstance(unit.get("topics"), list)
-                or not all(
-                    isinstance(topic, str) and topic.strip()
-                    for topic in unit["topics"]
-                )
-            ):
-                raise ValueError("Invalid unit or topic structure.")
+        if key and key not in seen_topics:
+            current_unit["topics"].append(candidate)
+            seen_topics.add(key)
 
-        return jsonify({
-            "success": True,
-            "message": "Syllabus parsed successfully.",
-            "units": units
-        }), 200
+    def save_current_unit():
+        if current_unit["topics"]:
+            units.append({
+                "unit_name": current_unit["unit_name"],
+                "topics": current_unit["topics"]
+            })
 
-    except (json.JSONDecodeError, ValueError, TypeError):
-        app.logger.exception("Invalid JSON returned by Gemini")
+    # Preserve paragraph and line boundaries from PDF/DOCX text.
+    paragraphs = re.split(r"\n+", extracted_text)
 
+    for paragraph in paragraphs:
+        line = clean_text(paragraph)
+
+        if not line:
+            continue
+
+        # Detect major syllabus units or chapters.
+        unit_match = unit_pattern.match(line)
+
+        if unit_match:
+            if not found_explicit_units:
+                save_current_unit()
+                units.clear()
+                found_explicit_units = True
+            else:
+                save_current_unit()
+
+            number = unit_match.group(2).strip()
+            title = clean_text(unit_match.group(3))
+
+            current_unit = {
+                "unit_name": (
+                    title if title else
+                    f"{unit_match.group(1).title()} {number}"
+                ),
+                "topics": []
+            }
+
+            seen_topics = set()
+            continue
+
+        # Remove common list numbering before heading detection.
+        line = clean_text(line)
+
+        if not line:
+            continue
+
+        # A short prefix before a colon can be a topic heading,
+        # while the remaining text is usually its explanation.
+        if ":" in line:
+            prefix, remainder = line.split(":", 1)
+
+            if looks_like_heading(prefix):
+                add_topic(prefix)
+                continue
+
+            # Do not treat the explanation as a separate topic.
+            continue
+
+        # Standalone concise headings without a colon.
+        if looks_like_heading(line):
+            add_topic(line)
+
+    save_current_unit()
+
+    if not units:
         return jsonify({
             "success": False,
-            "error": "AI returned an invalid syllabus format. Please try again.",
-            "retryable": True
-        }), 502
+            "error": (
+                "No syllabus headings could be identified. "
+                "Please check the document formatting or add topics manually."
+            ),
+            "retryable": False
+        }), 422
+
+    total_topics = sum(len(unit["topics"]) for unit in units)
+
+    if total_topics == 0:
+        return jsonify({
+            "success": False,
+            "error": "No valid topics were found in the document.",
+            "retryable": False
+        }), 422
+
+    return jsonify({
+        "success": True,
+        "message": "Syllabus parsed successfully using the universal heading parser.",
+        "units": units
+    }), 200
+
+
 
 
 # --------------------------------------------------

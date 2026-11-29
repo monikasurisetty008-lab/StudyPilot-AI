@@ -231,7 +231,11 @@ function renderModuleContent(name) {
                 result.textContent = "Generating plan...";
 
                 try {
-                    const plan = await createStudyPlan(subject, examDate);
+                    const plan = await createStudyPlan({
+    subject: subject,
+    exam_date: examDate,
+    daily_hours: 2
+});
                     result.textContent = typeof plan === "string" ? plan : JSON.stringify(plan, null, 2);
                 } catch (error) {
                     result.textContent = "Unable to generate plan.";
@@ -311,7 +315,7 @@ function renderModuleContent(name) {
                 result.textContent = "Starting exam...";
 
                 try {
-                    const exam = await startExam();
+                    const exam = await startExam("General Knowledge", 10);
                     result.textContent = typeof exam === "string" ? exam : JSON.stringify(exam, null, 2);
                 } catch (error) {
                     result.textContent = "Unable to start exam.";

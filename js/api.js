@@ -1,3 +1,4 @@
+
 const API_BASE_URL = "http://localhost:5000";
 
 async function apiRequest(endpoint, options = {}) {
@@ -9,7 +10,7 @@ async function apiRequest(endpoint, options = {}) {
     };
 
     if (config.body instanceof FormData) {
-        // Browser automatically sets Content-Type
+        // Browser automatically sets multipart/form-data headers.
     } else if (config.body && typeof config.body !== "string") {
         config.headers["Content-Type"] = "application/json";
         config.body = JSON.stringify(config.body);
@@ -40,11 +41,10 @@ async function apiRequest(endpoint, options = {}) {
 
 
 // ------------------------------------------
-// AI CHAT - Connected to /api/learn
+// AI CHAT
 // ------------------------------------------
 
 export async function sendChatMessage(message, history = []) {
-
     const data = await apiRequest("/api/learn", {
         method: "POST",
         body: {
@@ -94,7 +94,6 @@ export async function sendChatMessage(message, history = []) {
 // ------------------------------------------
 
 export function sendImageForAnalysis(file, prompt = "") {
-
     const formData = new FormData();
 
     formData.append("image", file);
@@ -109,15 +108,118 @@ export function sendImageForAnalysis(file, prompt = "") {
 
 // ------------------------------------------
 // SMART EXAM PREPARATION
-// Existing endpoint integration will be updated
 // ------------------------------------------
 
-export function generateStudyPlan(details) {
+// STEP 1: Create exam
 
-    return apiRequest("/api/exam-prep", {
+export async function createExam(details) {
+    if (!details.subject || !details.exam_date) {
+        throw new Error("Subject and exam date are required.");
+    }
+
+    const result = await apiRequest("/api/exams", {
         method: "POST",
-        body: details
+        body: {
+            subject_name: details.subject,
+            exam_date: details.exam_date,
+            daily_hours: details.daily_hours ?? 2
+        }
     });
+
+    return result;
+}
+
+
+// STEP 2: Upload syllabus PDF
+
+export async function uploadSyllabusPdf(file) {
+    if (!file) {
+        throw new Error("Please select a syllabus PDF.");
+    }
+
+    if (!file.name.toLowerCase().endsWith(".pdf")) {
+        throw new Error("Please upload a PDF file.");
+    }
+
+    const formData = new FormData();
+    formData.append("file", file);
+
+    return apiRequest("/api/syllabus/upload-pdf", {
+        method: "POST",
+        body: formData
+    });
+}
+
+
+// STEP 3: Parse extracted syllabus text
+
+export async function parseSyllabus(extractedText) {
+    if (!extractedText || !extractedText.trim()) {
+        throw new Error("No syllabus text available for parsing.");
+    }
+
+    return apiRequest("/api/syllabus/parse", {
+        method: "POST",
+        body: {
+            extracted_text: extractedText
+        }
+    });
+}
+
+
+// STEP 4: Save student-confirmed topics
+
+export async function saveParsedSyllabus(examId, units) {
+    if (!examId || !Array.isArray(units) || units.length === 0) {
+        throw new Error("Exam ID and syllabus units are required.");
+    }
+
+    return apiRequest("/api/syllabus/save-parsed", {
+        method: "POST",
+        body: {
+            exam_id: examId,
+            units: units
+        }
+    });
+}
+
+
+// STEP 5: Generate timetable
+
+export async function generateTimetable(examId) {
+    if (!examId) {
+        throw new Error("Exam ID is required.");
+    }
+
+    return apiRequest(`/api/timetable/generate/${examId}`, {
+        method: "POST"
+    });
+}
+
+
+// STEP 6: Retrieve timetable
+
+export async function getTimetable(examId) {
+    if (!examId) {
+        throw new Error("Exam ID is required.");
+    }
+
+    return apiRequest(`/api/timetable/${examId}`);
+}
+
+
+// Compatibility with the existing exam-prep.js module.
+// Creates the exam only. It does NOT generate a timetable
+// until syllabus topics have been reviewed and saved.
+
+export async function generateStudyPlan(details) {
+    const created = await createExam(details);
+
+    return {
+        success: true,
+        exam: created.exam,
+        message: "Exam created successfully. Upload and save your syllabus topics before generating the timetable."
+    };
 }
 
 
@@ -127,7 +229,6 @@ export function generateStudyPlan(details) {
 // ------------------------------------------
 
 export function generateFlashcards(topic) {
-
     return apiRequest("/api/flashcards/generate", {
         method: "POST",
         body: { topic }
@@ -141,7 +242,6 @@ export function generateFlashcards(topic) {
 // ------------------------------------------
 
 export function generateExamQuestions(topic, count = 10) {
-
     return apiRequest("/api/simulator/generate", {
         method: "POST",
         body: { topic, count }
@@ -155,7 +255,6 @@ export function generateExamQuestions(topic, count = 10) {
 // ------------------------------------------
 
 export function getDashboardStats() {
-
     return apiRequest("/api/dashboard");
 }
 
@@ -166,7 +265,6 @@ export function getDashboardStats() {
 // ------------------------------------------
 
 export function getAdaptiveLearning() {
-
     return apiRequest("/api/adaptive-learning");
 }
 
@@ -177,21 +275,22 @@ export function getAdaptiveLearning() {
 // ------------------------------------------
 
 export function createStudyRoom(roomName) {
-
     return apiRequest("/api/rooms/create", {
         method: "POST",
         body: { roomName }
     });
 }
 
-
 export function joinStudyRoom(roomCode) {
-
     return apiRequest("/api/rooms/join", {
         method: "POST",
         body: { roomCode }
     });
 }
 
+
+// ------------------------------------------
+// EXPORTS
+// ------------------------------------------
 
 export { API_BASE_URL, apiRequest };
