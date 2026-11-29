@@ -1,5 +1,4 @@
 import { chatWithAI, analyzeChatImage } from "./chat.js";
-import { loadDashboard } from "./dashboard.js";
 import { createStudyPlan, processSyllabus, parseSyllabus, saveTopics, generatePlan } from "./exam-prep.js";
 import { createFlashcards } from "./flashcards.js";
 import { startExam, submitExam, resetExam } from "./simulator.js";
@@ -15,6 +14,15 @@ const sidebar = document.getElementById("sidebar");
 const menuToggle = document.getElementById("menuToggle");
 
 const dashboard = document.getElementById("dashboard");
+const dashboardObserver = new MutationObserver(() => {
+    console.log("DASHBOARD CLASS CHANGED:", dashboard.className);
+    console.trace("CLASS CHANGE TRACE");
+});
+
+dashboardObserver.observe(dashboard, {
+    attributes: true,
+    attributeFilter: ["class"]
+});
 const moduleScreen = document.getElementById("moduleScreen");
 const learnScreen = document.getElementById("learnScreen");
 
@@ -26,6 +34,9 @@ const moduleText = document.getElementById("moduleText");
 const moduleIcon = document.getElementById("moduleIcon");
 
 const backButton = document.getElementById("backButton");
+backButton.addEventListener("click", function () {
+    console.log("BACK BUTTON CLICKED");
+});
 
 const themeToggle = document.getElementById("themeToggle");
 const themeIcon = document.getElementById("themeIcon");
@@ -130,7 +141,11 @@ themeToggle.addEventListener("click", function() {
 // DASHBOARD
 
 function showDashboard() {
-
+    console.log("DASHBOARD FUNCTION CALLED");
+    console.trace();
+    alert("showDashboard() was called");
+    console.error("DASHBOARD MADE VISIBLE");
+    console.trace("WHO MADE DASHBOARD VISIBLE");
     dashboard.classList.remove("hidden");
     learnScreen.classList.add("hidden");
     moduleScreen.classList.add("hidden");
@@ -223,7 +238,7 @@ function renderModuleContent(name) {
             <h3>Review topics</h3>
             <textarea id="examTopics" placeholder="Enter your syllabus topics here..." rows="6"></textarea>
 
-            <button id="generatePlanBtn">Generate Study Plan</button>
+            <button id="generatePlanBtn" type="button">Generate Study Plan</button>
 
             <div id="examPlanResult"></div>
         </div>
@@ -244,8 +259,9 @@ function renderModuleContent(name) {
         }
     });
 
-    document.getElementById("generatePlanBtn").addEventListener("click", async () => {
-
+    document.getElementById("generatePlanBtn").addEventListener("click", async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
         const subject = document.getElementById("examSubject").value.trim();
         const examDate = document.getElementById("examDate").value;
         const dailyStudyHours = Number(document.getElementById("dailyStudyHours").value);
@@ -301,19 +317,76 @@ function renderModuleContent(name) {
                     `${unit.unit_name || unit.name || "Unit"}:\n${(unit.topics || []).join("\n")}`
                 ).join("\n\n");
 
-            // Step 4: Save topics
-            await saveTopics(examId, units);
+           // Step 4: Save topics
+result.textContent = "Saving syllabus topics...";
 
-            // Step 5: Generate timetable
-            const timetable = await generatePlan(examId);
+await saveTopics(examId, units);
 
-            result.innerHTML = `
-                <h3>Your personalised timetable</h3>
-                <pre style="white-space: pre-wrap;"></pre>
-            `;
+result.textContent = "Topics saved! Starting timetable generation...";
 
-            result.querySelector("pre").textContent =
-                JSON.stringify(timetable, null, 2);
+// Step 5: Generate timetable
+console.log("REACHED BEFORE GENERATE PLAN");
+console.log("STEP A: BEFORE GENERATE PLAN");
+
+const timetable = await generatePlan(examId);
+
+console.log("STEP B: AFTER GENERATE PLAN", timetable);
+console.log("REACHED AFTER GENERATE PLAN", timetable);
+
+
+const oldOverlay = document.getElementById("studyPlanOverlay");
+if (oldOverlay) oldOverlay.remove();
+
+const overlay = document.createElement("div");
+overlay.id = "studyPlanOverlay";
+
+overlay.style.cssText = `
+    position: fixed;
+    inset: 0;
+    z-index: 999999;
+    background: #f5f7fb;
+    padding: 30px;
+    overflow-y: auto;
+`;
+
+overlay.innerHTML = `
+    <div style="
+        max-width: 900px;
+        margin: 20px auto;
+        background: white;
+        padding: 30px;
+        border-radius: 16px;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+    ">
+        <h2 style="color:#2563eb;">Study Plan Generated Successfully!</h2>
+        <p>Your personalised timetable is ready.</p>
+        <button id="closeStudyPlan" style="
+            padding: 10px 20px;
+            background: #2563eb;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            margin: 15px 0;
+        ">Back to Dashboard</button>
+        <pre id="studyPlanData" style="
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+            background: #f1f5f9;
+            padding: 20px;
+            border-radius: 10px;
+        "></pre>
+    </div>
+`;
+
+document.body.appendChild(overlay);
+alert("OVERLAY CREATED");
+document.getElementById("studyPlanData").textContent =
+    JSON.stringify(timetable, null, 2);
+
+document.getElementById("closeStudyPlan").addEventListener("click", () => {
+    overlay.remove();
+});
 
         } catch (error) {
 
@@ -325,9 +398,11 @@ function renderModuleContent(name) {
 
     break;
 
-        case "Revision Cards":
-
-            moduleContent.innerHTML = `
+       case "Revision Cards":
+        moduleContent.innerHTML = `
+    
+        <div class="module-card">
+            
                 <div class="module-card">
                     <h2>Revision Cards</h2>
                     <input type="text" id="flashcardTopic" placeholder="Enter topic">
@@ -509,7 +584,7 @@ function updateActiveNavigation(name) {
 // LEARN ANYTHING
 
 function openLearnAnything() {
-
+    console.log("OPEN LEARN ANYTHING CALLED");
     dashboard.classList.add("hidden");
     moduleScreen.classList.add("hidden");
     learnScreen.classList.remove("hidden");

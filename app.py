@@ -719,7 +719,7 @@ def save_parsed_syllabus():
                     unit_name=unit_name.strip(),
                     topic_name=topic_name.strip(),
                     difficulty="Medium",
-                    estimated_hours=1.0
+                    estimated_hours=0.5
                 )
             )
 

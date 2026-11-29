@@ -75,20 +75,28 @@ export async function saveTopics(examId, units) {
 // GENERATE TIMETABLE
 export async function generatePlan(examId) {
     try {
-        await generateTimetable(examId);
+        console.log("STEP A: Starting timetable POST");
+
+        const generated = await generateTimetable(examId);
+
+        console.log("STEP B: POST successful", generated);
+
+        console.log("STEP C: Starting timetable GET");
 
         const timetable = await getTimetable(examId);
+
+        console.log("STEP D: GET successful", timetable);
 
         currentStudyPlan = timetable;
 
         return timetable;
 
     } catch (error) {
-        console.error("Timetable generation error:", error);
+        console.error("GENERATE PLAN FAILED:", error);
+        alert("Timetable error: " + error.message);
         throw error;
     }
 }
-
 
 // GET CURRENT STUDY PLAN
 export function getStudyPlan() {
