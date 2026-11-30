@@ -90,3 +90,64 @@ class StudyRoom(db.Model):
     shared_goal = db.Column(db.String(250))
     timer_seconds = db.Column(db.Integer, default=0)
     is_active = db.Column(db.Boolean, default=True)
+
+class FocusSession(db.Model):
+    __tablename__ = "focus_sessions"
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id"),
+        nullable=True
+    )
+
+    subject = db.Column(
+        db.String(150),
+        default="General Study"
+    )
+
+    # focus, short_break, long_break
+    session_type = db.Column(
+        db.String(30),
+        default="focus",
+        nullable=False
+    )
+
+    duration_seconds = db.Column(
+        db.Integer,
+        nullable=False
+    )
+
+    elapsed_seconds = db.Column(
+        db.Integer,
+        default=0
+    )
+
+    # running, paused, completed, cancelled
+    status = db.Column(
+        db.String(30),
+        default="running"
+    )
+
+    started_at = db.Column(
+        db.DateTime,
+        default=datetime.utcnow
+    )
+
+    ended_at = db.Column(db.DateTime)
+
+    completed = db.Column(
+        db.Boolean,
+        default=False
+    )
+
+    # User's DND consent for this session
+    dnd_enabled_requested = db.Column(
+        db.Boolean,
+        default=False
+    )
+    feedback = db.Column(
+        db.String(500),
+        nullable=True
+    )

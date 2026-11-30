@@ -1,4 +1,3 @@
-
 import json
 import os
 import time
@@ -19,7 +18,8 @@ from database.models import (
     StudyTask,
     QuizAttempt,
     TopicMastery,
-    RevisionCard
+    RevisionCard,
+    FocusSession
 )
 from utils.pdf_utils import extract_text_from_pdf, extract_text_from_docx
 
@@ -47,7 +47,17 @@ CORS(app)
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 
 init_db(app)
+with app.app_context():
+    columns = db.engine.connect().exec_driver_sql(
+        "PRAGMA table_info(focus_sessions)"
+    ).fetchall()
 
+    column_names = [column[1] for column in columns]
+
+    if "feedback" not in column_names:
+        db.engine.connect().exec_driver_sql(
+            "ALTER TABLE focus_sessions ADD COLUMN feedback VARCHAR(500)"
+        )
 
 # --------------------------------------------------
 # HOME AND HEALTH CHECK
@@ -1381,6 +1391,316 @@ def get_timetable(exam_id):
         "subject_name": exam.subject_name,
         "total_tasks": len(timetable),
         "timetable": timetable
+    }), 200
+
+
+# --------------------------------------------------
+# FOCUS MODE - SESSION APIs
+# --------------------------------------------------
+
+@app.route("/api/focus/start", methods=["POST"])
+def start_focus_session():
+
+    data = request.get_json(silent=True) or {}
+
+    subject = data.get("subject", "General Study")
+    duration = data.get("duration_seconds")
+    dnd = data.get("dnd_enabled", False)
+    session_type = data.get("session_type", "focus")
+
+    if not isinstance(subject, str) or not subject.strip():
+        return jsonify({"success": False, "error": "Invalid subject"}), 400
+
+    if not isinstance(duration, int) or isinstance(duration, bool) or duration <= 0:
+        return jsonify({"success": False, "error": "Invalid duration"}), 400
+
+    if session_type not in ["focus", "short_break", "long_break"]:
+        return jsonify({
+        "success": False,
+        "error": "Invalid session type"
+    }), 400
+
+    session = FocusSession(
+    subject=subject.strip(),
+    session_type=session_type,
+    duration_seconds=duration,
+    elapsed_seconds=0,
+    status="running",
+    dnd_enabled_requested=dnd
+)
+
+    db.session.add(session)
+    db.session.commit()
+
+    return jsonify({
+        "success": True,
+        "message": "Focus session started",
+        "session_id": session.id,
+        "subject": session.subject,
+        "duration_seconds": session.duration_seconds,
+        "status": session.status,
+        "session_type": session.session_type,
+        "dnd_enabled_requested": session.dnd_enabled_requested
+    }), 201
+
+
+@app.route("/api/focus/<int:session_id>/pause", methods=["POST"])
+def pause_focus_session(session_id):
+
+    session = db.session.get(FocusSession, session_id)
+
+    if not session:
+        return jsonify({"success": False, "error": "Session not found"}), 404
+
+    if session.status != "running":
+        return jsonify({"success": False, "error": "Session is not running"}), 400
+
+    session.status = "paused"
+    db.session.commit()
+
+    return jsonify({
+        "success": True,
+        "message": "Focus session paused",
+        "session_id": session.id,
+        "status": session.status
+    })
+
+
+@app.route("/api/focus/<int:session_id>/resume", methods=["POST"])
+def resume_focus_session(session_id):
+
+    session = db.session.get(FocusSession, session_id)
+
+    if not session:
+        return jsonify({"success": False, "error": "Session not found"}), 404
+
+    if session.status != "paused":
+        return jsonify({"success": False, "error": "Session is not paused"}), 400
+
+    session.status = "running"
+    db.session.commit()
+
+    return jsonify({
+        "success": True,
+        "message": "Focus session resumed",
+        "session_id": session.id,
+        "status": session.status
+    })
+
+
+@app.route("/api/focus/<int:session_id>/complete", methods=["POST"])
+def complete_focus_session(session_id):
+
+    session = db.session.get(FocusSession, session_id)
+
+    if not session:
+        return jsonify({"success": False, "error": "Session not found"}), 404
+
+    if session.status != "running":
+        return jsonify({"success": False, "error": "Session is not running"}), 400
+
+    data = request.get_json(silent=True) or {}
+    elapsed = data.get("elapsed_seconds")
+
+    if not isinstance(elapsed, int) or isinstance(elapsed, bool):
+        return jsonify({"success": False, "error": "Invalid elapsed time"}), 400
+
+    if elapsed < 0 or elapsed > session.duration_seconds:
+        return jsonify({"success": False, "error": "Elapsed time is outside the session duration"}), 400
+
+    session.elapsed_seconds = elapsed
+    session.status = "completed"
+    session.completed = True
+    session.ended_at = datetime.utcnow()
+    if elapsed >= session.duration_seconds:
+        motivation = "Amazing! You completed your focus session!"
+    elif elapsed >= session.duration_seconds * 0.5:
+        motivation = "Good effort! You made progress today!"
+    else:
+        motivation = "Every minute counts. Keep learning!"
+    db.session.commit()
+
+    return jsonify({
+        "success": True,
+        "message": "Focus session completed",
+        "motivation": motivation,
+        "session_id": session.id,
+        "subject": session.subject,
+        "elapsed_seconds": session.elapsed_seconds,
+        "completed": session.completed
+    })
+
+# --------------------------------------------------
+# FOCUS MODE - SESSION HISTORY
+# --------------------------------------------------
+
+@app.route("/api/focus/history", methods=["GET"])
+def get_focus_history():
+
+    sessions = FocusSession.query.order_by(
+        FocusSession.started_at.desc()
+    ).all()
+
+    history = []
+
+    for session in sessions:
+        history.append({
+            "session_id": session.id,
+            "subject": session.subject,
+            "session_type": session.session_type,
+            "duration_seconds": session.duration_seconds,
+            "elapsed_seconds": session.elapsed_seconds,
+            "status": session.status,
+            "completed": session.completed,
+            "started_at": (
+                session.started_at.isoformat()
+                if session.started_at else None
+            ),
+            "ended_at": (
+                session.ended_at.isoformat()
+                if session.ended_at else None
+            )
+        })
+
+    return jsonify({
+        "success": True,
+        "total_sessions": len(history),
+        "history": history
+    }), 200
+
+
+# --------------------------------------------------
+# FOCUS MODE - STATISTICS
+# --------------------------------------------------
+
+@app.route("/api/focus/stats", methods=["GET"])
+def get_focus_stats():
+
+    sessions = FocusSession.query.filter_by(
+        session_type="focus",
+        completed=True
+    ).all()
+
+    today = datetime.utcnow().date()
+
+    week_start = today - timedelta(days=today.weekday())
+
+    daily_seconds = 0
+    weekly_seconds = 0
+    total_seconds = 0
+
+    subject_stats = {}
+
+    for session in sessions:
+
+        seconds = session.elapsed_seconds or 0
+
+        total_seconds += seconds
+
+        if session.started_at:
+
+            session_date = session.started_at.date()
+
+            # Daily statistics
+            if session_date == today:
+                daily_seconds += seconds
+
+            # Weekly statistics
+            if session_date >= week_start and session_date <= today:
+                weekly_seconds += seconds
+
+        # Subject-wise statistics
+        subject = session.subject
+
+        subject_stats[subject] = (
+            subject_stats.get(subject, 0) + seconds
+        )
+
+    return jsonify({
+        "success": True,
+
+        "completed_sessions": len(sessions),
+
+        "total_focus_seconds": total_seconds,
+        "total_focus_minutes": round(total_seconds / 60, 2),
+
+        "daily_focus_seconds": daily_seconds,
+        "daily_focus_minutes": round(daily_seconds / 60, 2),
+
+        "weekly_focus_seconds": weekly_seconds,
+        "weekly_focus_minutes": round(weekly_seconds / 60, 2),
+
+        "subject_wise_seconds": subject_stats
+    }), 200
+
+
+@app.route("/api/focus/<int:session_id>/feedback", methods=["POST"])
+def save_focus_feedback(session_id):
+
+    session = db.session.get(FocusSession, session_id)
+
+    if not session:
+        return jsonify({
+            "success": False,
+            "error": "Session not found"
+        }), 404
+
+    data = request.get_json(silent=True) or {}
+    feedback = data.get("feedback", "")
+
+    if not isinstance(feedback, str):
+        return jsonify({
+            "success": False,
+            "error": "Feedback must be text"
+        }), 400
+
+    if len(feedback) > 500:
+        return jsonify({
+            "success": False,
+            "error": "Feedback cannot exceed 500 characters"
+        }), 400
+
+    session.feedback = feedback.strip()
+
+    db.session.commit()
+
+    return jsonify({
+        "success": True,
+        "message": "Feedback saved successfully",
+        "session_id": session.id,
+        "feedback": session.feedback
+    }), 200
+
+
+@app.route("/api/focus/<int:session_id>/dnd-consent", methods=["POST"])
+def save_dnd_consent(session_id):
+
+    session = db.session.get(FocusSession, session_id)
+
+    if not session:
+        return jsonify({
+            "success": False,
+            "error": "Session not found"
+        }), 404
+
+    data = request.get_json(silent=True) or {}
+    consent = data.get("dnd_enabled")
+
+    if not isinstance(consent, bool):
+        return jsonify({
+            "success": False,
+            "error": "DND consent must be true or false"
+        }), 400
+
+    session.dnd_enabled_requested = consent
+
+    db.session.commit()
+
+    return jsonify({
+        "success": True,
+        "message": "DND preference saved",
+        "session_id": session.id,
+        "dnd_enabled_requested": session.dnd_enabled_requested
     }), 200
 
 
